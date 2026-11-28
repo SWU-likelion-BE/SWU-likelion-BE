@@ -9,6 +9,8 @@ import java.util.List;
 @Table(name = "quiz_question")
 @Getter
 public class QuizQuestion {
+    public enum Category { SITUATIONAL, KNOWLEDGE }
+    @Enumerated(EnumType.STRING) @Column(length = 20) private Category category;
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -30,6 +32,11 @@ public class QuizQuestion {
 
     public static QuizQuestion multipleChoice(String stem, List<String> options, int correctOption,
                                                String explanation, Long sectionId, String topic) {
+        return multipleChoice(stem, options, correctOption, explanation, sectionId, topic, null);
+    }
+
+    public static QuizQuestion multipleChoice(String stem, List<String> options, int correctOption,
+                                               String explanation, Long sectionId, String topic, Category category) {
         if (stem == null || stem.isBlank() || options == null || options.size() < 2
                 || options.stream().anyMatch(s -> s == null || s.isBlank())
                 || correctOption < 0 || correctOption >= options.size()
@@ -44,6 +51,7 @@ public class QuizQuestion {
         question.explanation = explanation;
         question.sectionId = sectionId;
         question.topic = topic;
+        question.category = category;
         return question;
     }
 

@@ -30,6 +30,7 @@ class QuizServiceTest {
     @Mock QuizSetRepository quizzes;
     @Mock QuizAttemptRepository attempts;
     @Mock CompletionCriteriaRepository criteriaRepository;
+    @Mock QuizGenerationService generation;
     QuizService service;
     QuizSet quiz;
 
@@ -42,7 +43,7 @@ class QuizServiceTest {
     }
 
     QuizService at(Instant now) {
-        return new QuizService(projects, participants, quizzes, attempts, criteriaRepository, Clock.fixed(now, ZoneOffset.UTC));
+        return new QuizService(projects, participants, quizzes, attempts, criteriaRepository, generation, Clock.fixed(now, ZoneOffset.UTC));
     }
 
     void successorAccess() {
@@ -107,7 +108,7 @@ class QuizServiceTest {
         failed.submit(Map.of(5L, 1), NOW);
         given(quizzes.findForUpdate(4L, 1L)).willReturn(Optional.of(quiz));
         given(attempts.findFirstByQuizSet_IdAndUserIdOrderByAttemptNoDesc(4L, 2L)).willReturn(Optional.of(failed));
-        error(() -> at(NOW.plus(Duration.ofDays(3)).minusSeconds(1)).start(2L, 1L, 4L), ErrorCode.CONFLICT);
+        error(() -> at(NOW.plus(Duration.ofDays(3)).minusSeconds(1)).start(2L, 1L, 4L), ErrorCode.QUIZ_RETRY_WAIT);
         given(attempts.save(any())).willAnswer(invocation -> invocation.getArgument(0));
         assertThat(at(NOW.plus(Duration.ofDays(3))).start(2L, 1L, 4L).attemptNo()).isEqualTo(2);
     }

@@ -4,6 +4,7 @@ import com.afterme.backend.global.response.ApiResponse;
 import com.afterme.backend.global.security.LoginUserId;
 import com.afterme.backend.interview.dto.InterviewDtos.*;
 import com.afterme.backend.interview.service.InterviewService;
+import com.afterme.backend.interview.service.FollowUpJobService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -18,6 +19,7 @@ import java.util.List;
 public class InterviewController {
 
     private final InterviewService service;
+    private final FollowUpJobService followUps;
 
     @PostMapping("/tasks/{taskId}/interviews")
     public ResponseEntity<ApiResponse<SessionDetail>> start(@LoginUserId Long userId, @PathVariable Long projectId,
@@ -50,5 +52,12 @@ public class InterviewController {
     public ResponseEntity<ApiResponse<Confirmation>> confirm(@LoginUserId Long userId, @PathVariable Long projectId,
                                                              @PathVariable Long sessionId) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(service.confirm(userId, projectId, sessionId)));
+    }
+
+    @PostMapping("/interviews/{sessionId}/follow-up-jobs")
+    public ResponseEntity<ApiResponse<FollowUpJob>> requestFollowUp(@LoginUserId Long userId, @PathVariable Long projectId,
+                                                                    @PathVariable Long sessionId,
+                                                                    @Valid @RequestBody FollowUpRequest request) {
+        return ResponseEntity.accepted().body(ApiResponse.of(followUps.request(userId, projectId, sessionId, request)));
     }
 }

@@ -32,6 +32,7 @@ public class InterviewService {
     private final InterviewSessionRepository sessions;
     private final InterviewQuestionRepository questions;
     private final InterviewAnswerRepository answers;
+    private final InterviewFollowUpJobRepository followUpJobs;
     private final AnswerRevisionRepository revisions;
     private final InterviewConfirmationRepository confirmations;
     private final Clock clock;
@@ -110,6 +111,11 @@ public class InterviewService {
         if (session.getStatus() == InterviewSession.Status.CONFIRMED) {
             return toView(confirmations.findFirstBySessionIdOrderByIdDesc(sessionId)
                     .orElseThrow(() -> error(ErrorCode.CONFLICT)));
+        }
+
+        // ⑦ 추가 질문 작업이 진행 중이면 확정 불가(확정 직후 질문이 생기는 것 방지)
+        if (followUpJobs.existsBySessionIdAndStatusIn(sessionId, FollowUpJobService.ACTIVE)) {
+            throw error(ErrorCode.CONFLICT);
         }
 
         var questionList = questions.findAllBySessionIdOrderBySequenceAsc(sessionId);

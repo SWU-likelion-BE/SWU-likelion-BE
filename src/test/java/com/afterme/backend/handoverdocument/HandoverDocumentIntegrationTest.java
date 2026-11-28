@@ -3,8 +3,8 @@ package com.afterme.backend.handoverdocument;
 import com.afterme.backend.global.exception.BusinessException;
 import com.afterme.backend.global.exception.ErrorCode;
 import com.afterme.backend.handoverdocument.dto.DraftResponse;
+import com.afterme.backend.handoverdocument.dto.PatchDraftRequest;
 import com.afterme.backend.handoverdocument.dto.DraftSectionInput;
-import com.afterme.backend.handoverdocument.dto.UpdateDraftRequest;
 import com.afterme.backend.handoverdocument.service.HandoverDocumentService;
 import com.afterme.backend.qa.dto.QaDtos.CreateQuestion;
 import com.afterme.backend.qa.dto.QaDtos.SectionOption;
@@ -92,32 +92,95 @@ class HandoverDocumentIntegrationTest {
         DraftResponse draft = documents.getDraft(predecessor, project, task, id);
         Long first = draft.sections().get(0).sectionId();
         Long second = draft.sections().get(1).sectionId();
-        var request = new UpdateDraftRequest(draft.revision(), "Edited", List.of(
-                new UpdateDraftRequest.Section(second, "PROCESS", "Second", "Updated"),
-                new UpdateDraftRequest.Section(first, "PROCESS", "First", ""),
-                new UpdateDraftRequest.Section(null, "PROCESS", "New", "Body")
+        var request = new PatchDraftRequest(draft.revision(), "Edited", List.of(
+                new PatchDraftRequest.Section(second, "PROCEDURE", "Second", "Updated", 0, List.of()),
+                new PatchDraftRequest.Section(first, "PROCEDURE", "First", "", 1, List.of()),
+                new PatchDraftRequest.Section(null, "PROCEDURE", "New", "Body", 2, List.of())
         ));
 
-        DraftResponse saved = documents.updateDraft(predecessor, project, task, id, request);
+        var saved = documents.patchDraft(predecessor, project, draft.documentId(), id, request);
         jdbc.execute("set constraints all immediate");
         entityManager.clear();
 
-        assertThat(saved.revision()).isEqualTo(1);
-        assertThat(saved.sections()).extracting(DraftResponse.Section::title)
+        assertThat(saved.resourceVersion()).isEqualTo(1);
+        assertThat(saved.sections()).extracting(com.afterme.backend.handoverdocument.dto.DocumentVersionResponse.Section::title)
                 .containsExactly("Second", "First", "New");
-        assertThat(saved.sections().get(0).sectionId()).isEqualTo(second);
-        assertThat(saved.sections().get(1).sectionId()).isEqualTo(first);
-        assertThat(saved.sections().get(2).sectionId()).isNotNull();
-        assertThat(documents.getDraft(predecessor, project, task, id)).isEqualTo(saved);
-        assertError(() -> documents.updateDraft(predecessor, project, task, id, request), ErrorCode.CONFLICT);
+        assertThat(saved.sections().get(0).id()).isEqualTo(second);
+        assertThat(saved.sections().get(1).id()).isEqualTo(first);
+        assertThat(saved.sections().get(2).id()).isNotNull();
+        assertThat(documents.getDraft(predecessor, project, task, id).revision()).isEqualTo(saved.resourceVersion());
+        assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), id, request), ErrorCode.CONFLICT);
     }
 
     @Test
     void successorCannotReadOrEditDraft() {
         Long id = generate("document-" + UUID.randomUUID());
         assertError(() -> documents.getDraft(successor, project, task, id), ErrorCode.FORBIDDEN);
-        assertError(() -> documents.updateDraft(successor, project, task, id,
-                new UpdateDraftRequest(0L, "Edited", List.of())), ErrorCode.FORBIDDEN);
+        var draft = documents.getDraft(predecessor, project, task, id);
+        assertError(() -> documents.patchDraft(successor, project, draft.documentId(), id,
+                new PatchDraftRequest(0L, "Edited", List.of())), ErrorCode.FORBIDDEN);
+    }
+
+    @Test
+    void patchStoresConfirmedSourcesAndRejectsStaleOrUnconfirmedSources() {
+        Long question = insert("""
+                insert into interview_question(session_id,type,template_key,topic,content,sequence,required,created_at)
+                select session_id,'BASE','fixture','OVERVIEW','Question',1,true,current_timestamp
+                from interview_confirmation where id = ? returning id
+                """, confirmation);
+        Long answer = insert("""
+                insert into interview_answer(question_id,author_id,created_at,updated_at)
+                values (?,?,current_timestamp,current_timestamp) returning id
+                """, question, predecessor);
+        Long confirmed = answerRevision(answer, 1);
+        Long unconfirmed = answerRevision(answer, 2);
+        jdbc.update("insert into interview_confirmation_item(confirmation_id,answer_revision_id) values (?,?)",
+                confirmation, confirmed);
+
+        Long versionId = documents.createDraftFromGeneration(task, confirmation, List.of(
+                new DraftSectionInput("PROCEDURE", "First", "Draft", List.of(confirmed))),
+                "document-" + UUID.randomUUID(), predecessor);
+        DraftResponse draft = documents.getDraft(predecessor, project, task, versionId);
+        Long sectionId = draft.sections().get(0).sectionId();
+        assertThat(draft.sections().get(0).sourceAnswerRevisionIds()).containsExactly(confirmed);
+
+        var request = new PatchDraftRequest(0L, null, List.of(new PatchDraftRequest.Section(
+                sectionId, "PROCEDURE", null, "Edited", 0, List.of(confirmed))));
+        var saved = documents.patchDraft(predecessor, project, draft.documentId(), versionId, request);
+        assertThat(saved.createdBy()).isEqualTo(predecessor);
+        assertThat(saved.resourceVersion()).isEqualTo(1);
+        entityManager.clear();
+        var reloaded = documents.getDraft(predecessor, project, task, versionId).sections().get(0);
+        assertThat(reloaded.sourceAnswerRevisionIds()).containsExactly(confirmed);
+
+        assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), versionId, request),
+                ErrorCode.CONFLICT);
+        var invalid = new PatchDraftRequest(1L, null, List.of(new PatchDraftRequest.Section(
+                sectionId, "PROCEDURE", null, "Edited", 0, List.of(unconfirmed))));
+        assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), versionId, invalid),
+                ErrorCode.INVALID_INPUT);
+    }
+
+    @Test
+    void rejectsAnUnrecognizedTypeOnGenerationAndDraftEdits() {
+        Long versionId = generate("document-" + UUID.randomUUID());
+        DraftResponse draft = documents.getDraft(predecessor, project, task, versionId);
+        Long sectionId = draft.sections().get(0).sectionId();
+
+        assertError(() -> documents.createDraftFromGeneration(task, confirmation, List.of(
+                        new DraftSectionInput("UNKNOWN", "Section", "Body")),
+                "document-" + UUID.randomUUID(), predecessor), ErrorCode.INVALID_INPUT);
+        var patch = new PatchDraftRequest(0L, null, List.of(new PatchDraftRequest.Section(
+                sectionId, "UNKNOWN", null, "Body", 0, List.of())));
+        assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), versionId, patch),
+                ErrorCode.INVALID_INPUT);
+    }
+
+    private Long answerRevision(Long answer, int revision) {
+        return insert("""
+                insert into answer_revision(answer_id,revision_no,raw_text,created_by,created_at)
+                values (?,?,'Answer',?,current_timestamp) returning id
+                """, answer, revision, predecessor);
     }
 
     @Test
@@ -159,10 +222,10 @@ class HandoverDocumentIntegrationTest {
 
     private Long generate(String jobId) {
         return documents.createDraftFromGeneration(task, confirmation, List.of(
-                new DraftSectionInput("PROCESS", "First", "One"),
-                new DraftSectionInput("PROCESS", "Second", "Two"),
-                new DraftSectionInput("PROCESS", "Third", "Three")
-        ), jobId);
+                new DraftSectionInput("PROCEDURE", "First", "One"),
+                new DraftSectionInput("PROCEDURE", "Second", "Two"),
+                new DraftSectionInput("PROCEDURE", "Third", "Three")
+        ), jobId, predecessor);
     }
 
     private Long user() {

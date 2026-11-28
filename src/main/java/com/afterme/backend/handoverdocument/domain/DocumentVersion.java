@@ -22,10 +22,13 @@ public class DocumentVersion {
     @JoinColumn(name = "document_id", updatable = false)
     private HandoverDocument document;
 
-    @Column(nullable = false, updatable = false)
+    @Column(updatable = false)
     private Long confirmationId;
 
-    @Column(nullable = false, unique = true, updatable = false)
+    @Column(updatable = false)
+    private Long createdBy;
+
+    @Column(unique = true, updatable = false)
     private String generationJobId;
 
     @Enumerated(EnumType.STRING)
@@ -57,8 +60,10 @@ public class DocumentVersion {
         return List.copyOf(sections);
     }
 
-    public void addSection(String type, String title, String content, int position) {
-        sections.add(new DocumentSection(this, type, title, content, position));
+    public DocumentSection addSection(String type, String title, String content, int position) {
+        DocumentSection section = new DocumentSection(this, type, title, content, position);
+        sections.add(section);
+        return section;
     }
 
     public void removeSections(Collection<DocumentSection> removed) {

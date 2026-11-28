@@ -20,6 +20,10 @@ public class QaReply {
 
     protected QaReply() {}
 
+    public void edit(String content) {
+        this.content = QaThread.validatedContent(content);
+    }
+
     public static QaReply create(QaThread thread, Long authorId, String content, Instant now) {
         QaReply reply = new QaReply();
         reply.thread = thread;

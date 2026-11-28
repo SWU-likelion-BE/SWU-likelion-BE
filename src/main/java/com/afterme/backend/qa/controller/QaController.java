@@ -53,4 +53,11 @@ public class QaController {
                                                   @PathVariable Long threadId, @Valid @RequestBody CreateReply request) {
         return ResponseEntity.status(201).body(ApiResponse.of(service.reply(userId, projectId, threadId, request)));
     }
+
+    @PatchMapping("/{threadId}/replies/{replyId}")
+    public ApiResponse<UpdatedReply> editReply(@LoginUserId Long userId, @PathVariable Long projectId,
+                                              @PathVariable Long threadId, @PathVariable Long replyId,
+                                              @Valid @RequestBody EditReply request) {
+        return ApiResponse.of(service.editReply(userId, projectId, threadId, replyId, request));
+    }
 }

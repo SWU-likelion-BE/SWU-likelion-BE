@@ -108,6 +108,23 @@ public class QaService {
         return reply(reply, authorName(reply.getAuthorId()));
     }
 
+    @Transactional
+    public UpdatedReply editReply(Long userId, Long projectId, Long threadId, Long replyId, EditReply request) {
+        requireRole(userId, projectId, ParticipantRole.PREDECESSOR);
+        lockProject(projectId);
+        lockedThread(projectId, threadId);
+        QaReply answer = replies.findByIdAndThread_Id(replyId, threadId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (!Objects.equals(answer.getAuthorId(), userId)) fail(ErrorCode.FORBIDDEN);
+        answer.edit(request.content());
+        String authorName = participants.findParticipantsByProjectId(projectId).stream()
+                .filter(p -> p.getRole() == ParticipantRole.PREDECESSOR && p.getMember().isActive()
+                        && Objects.equals(p.getMember().getUser().getId(), answer.getAuthorId()))
+                .map(p -> p.getMember().getUser()).findFirst().map(user -> user.getName()).orElse(null);
+        return new UpdatedReply(answer.getId(), answer.getAuthorId(), authorName, ParticipantRole.PREDECESSOR,
+                answer.getContent(), answer.getQuestionRevision(), answer.getQuestionContent(), answer.getCreatedAt());
+    }
+
     private void lockProject(Long projectId) {
         projects.findByIdForUpdate(projectId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
     }

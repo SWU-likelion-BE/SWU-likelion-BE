@@ -159,6 +159,68 @@ class QaServiceTest {
         assertThat(service.detail(2L, 1L, 5L).replies().get(0).content()).isEqualTo("Answer");
     }
 
+    @Test void replyAuthorEditsOnlyContentWithoutChangingQuestionOrSnapshot() {
+        role(ParticipantRole.PREDECESSOR);
+        QaThread thread = thread(9L);
+        QaReply answer = QaReply.create(thread, 2L, "Old answer", NOW);
+        ReflectionTestUtils.setField(answer, "id", 6L);
+        thread.answered(NOW);
+        thread.edit("New question", NOW.plusSeconds(10));
+        given(threads.findForUpdate(5L, 1L)).willReturn(Optional.of(thread));
+        given(replies.findByIdAndThread_Id(6L, 5L)).willReturn(Optional.of(answer));
+        var result = service.editReply(2L, 1L, 5L, 6L, new EditReply(" Edited answer "));
+        assertThat(result.content()).isEqualTo("Edited answer");
+        assertThat(result.authorId()).isEqualTo(2L);
+        assertThat(result.authorRole()).isEqualTo(ParticipantRole.PREDECESSOR);
+        assertThat(result.questionContent()).isEqualTo("Original");
+        assertThat(result.questionRevision()).isEqualTo(1);
+        assertThat(result.createdAt()).isEqualTo(NOW);
+        assertThat(thread.getStatus()).isEqualTo(QaStatus.RESOLVED);
+        assertThat(thread.getReplyCount()).isEqualTo(1);
+        assertThat(thread.getRevision()).isEqualTo(2);
+        assertThat(thread.getUpdatedAt()).isEqualTo(NOW.plusSeconds(10));
+        verifyNoInteractions(events, sections);
+    }
+
+    @Test void anotherPredecessorCannotEditAnswer() {
+        role(ParticipantRole.PREDECESSOR);
+        QaThread thread = thread(9L);
+        QaReply answer = QaReply.create(thread, 99L, "Old answer", NOW);
+        given(threads.findForUpdate(5L, 1L)).willReturn(Optional.of(thread));
+        given(replies.findByIdAndThread_Id(6L, 5L)).willReturn(Optional.of(answer));
+        error(() -> service.editReply(2L, 1L, 5L, 6L, new EditReply("Changed")), ErrorCode.FORBIDDEN);
+        assertThat(answer.getContent()).isEqualTo("Old answer");
+        verifyNoInteractions(events, sections);
+    }
+
+    @Test void replyOutsideRequestedThreadOrProjectIsNotFound() {
+        role(ParticipantRole.PREDECESSOR);
+        error(() -> service.editReply(2L, 1L, 99L, 6L, new EditReply("Changed")), ErrorCode.RESOURCE_NOT_FOUND);
+        given(threads.findForUpdate(5L, 1L)).willReturn(Optional.of(thread(9L)));
+        error(() -> service.editReply(2L, 1L, 5L, 6L, new EditReply("Changed")), ErrorCode.RESOURCE_NOT_FOUND);
+        verifyNoInteractions(events, sections);
+    }
+
+    @Test void nonPredecessorOrInaccessibleProjectCannotEditReply() {
+        error(() -> service.editReply(2L, 1L, 5L, 6L, new EditReply("Changed")), ErrorCode.RESOURCE_NOT_FOUND);
+        access();
+        given(participants.findParticipantsByProjectId(1L)).willReturn(List.of());
+        error(() -> service.editReply(2L, 1L, 5L, 6L, new EditReply("Changed")), ErrorCode.FORBIDDEN);
+        verifyNoInteractions(replies, threads, events, sections);
+    }
+
+    @Test void inactivePredecessorCannotEditReply() {
+        access();
+        OrganizationMember member = mock(OrganizationMember.class);
+        given(member.isActive()).willReturn(false);
+        ProjectParticipant participant = mock(ProjectParticipant.class);
+        given(participant.getRole()).willReturn(ParticipantRole.PREDECESSOR);
+        given(participant.getMember()).willReturn(member);
+        given(participants.findParticipantsByProjectId(1L)).willReturn(List.of(participant));
+        error(() -> service.editReply(2L, 1L, 5L, 6L, new EditReply("Changed")), ErrorCode.FORBIDDEN);
+        verifyNoInteractions(replies, threads, events, sections);
+    }
+
     private void error(Runnable action, ErrorCode code) {
         assertThatThrownBy(action::run).isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(code);

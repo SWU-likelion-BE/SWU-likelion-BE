@@ -114,7 +114,7 @@ class HandoverDocumentIntegrationTest {
     }
 
     @Test
-    void patchStoresConfirmedSourcesAndRejectsStaleOrUnconfirmedSources() {
+    void copiesPublishedSourcesIntoAnEditableDraftWithoutChangingTheBase() {
         Long question = insert("""
                 insert into interview_question(session_id,type,template_key,topic,content,sequence,required,created_at)
                 select session_id,'BASE','fixture','OVERVIEW','Question',1,true,current_timestamp
@@ -145,12 +145,37 @@ class HandoverDocumentIntegrationTest {
         var reloaded = documents.getDraft(predecessor, project, task, versionId).sections().get(0);
         assertThat(reloaded.sourceAnswerRevisionIds()).containsExactly(confirmed);
 
-        assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), versionId, request),
+        jdbc.update("update handover_document_version set status = 'PUBLISHED' where id = ?", versionId);
+        entityManager.clear();
+
+        var copy = documents.createRevisionDraft(predecessor, project, draft.documentId(), versionId);
+        assertThat(copy.status()).isEqualTo("DRAFT");
+        assertThat(copy.versionId()).isNotEqualTo(versionId);
+        assertThat(copy.versionNo()).isEqualTo(2);
+        assertThat(copy.resourceVersion()).isZero();
+        assertThat(copy.createdBy()).isEqualTo(predecessor);
+        assertThat(documents.getDraft(predecessor, project, task, copy.versionId()).confirmationId()).isNull();
+        var copied = copy.sections().get(0);
+        assertThat(copied.id()).isNotEqualTo(sectionId);
+        assertThat(copied.content()).isEqualTo("Edited");
+        assertThat(copied.sourceAnswerRevisionIds()).containsExactly(confirmed);
+
+        var change = new PatchDraftRequest(0L, null, List.of(new PatchDraftRequest.Section(
+                copied.id(), "PROCEDURE", null, "Copy edited", 0, List.of(confirmed))));
+        documents.patchDraft(predecessor, project, draft.documentId(), copy.versionId(), change);
+        assertThat(jdbc.queryForObject("select content from handover_document_section where id = ?",
+                String.class, sectionId)).isEqualTo("Edited");
+
+        assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), copy.versionId(), change),
                 ErrorCode.CONFLICT);
         var invalid = new PatchDraftRequest(1L, null, List.of(new PatchDraftRequest.Section(
-                sectionId, "PROCEDURE", null, "Edited", 0, List.of(unconfirmed))));
-        assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), versionId, invalid),
+                copied.id(), "PROCEDURE", null, "Edited", 0, List.of(unconfirmed))));
+        assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), copy.versionId(), invalid),
                 ErrorCode.INVALID_INPUT);
+        assertError(() -> documents.createRevisionDraft(predecessor, project, draft.documentId(), copy.versionId()),
+                ErrorCode.CONFLICT);
+        assertError(() -> documents.createRevisionDraft(successor, project, draft.documentId(), versionId),
+                ErrorCode.FORBIDDEN);
     }
 
     @Test
@@ -166,6 +191,43 @@ class HandoverDocumentIntegrationTest {
                 sectionId, "UNKNOWN", null, "Body", 0, List.of())));
         assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), versionId, patch),
                 ErrorCode.INVALID_INPUT);
+    }
+
+    @Test
+    void listsPublishedDocumentsAndRecordsReadsPerUserAndVersion() {
+        Long publishedId = generate("document-" + UUID.randomUUID());
+        DraftResponse base = documents.getDraft(predecessor, project, task, publishedId);
+        Long draftId = generate("document-" + UUID.randomUUID());
+        entityManager.flush();
+        assertThat(documents.list(successor, project, 0, 1).items()).isEmpty();
+        assertThat(documents.list(predecessor, project, 0, 1).items()).singleElement()
+                .satisfies(item -> assertThat(item.publishedVersionId()).isNull());
+
+        jdbc.update("update handover_document_version set status = 'PUBLISHED' where id = ?", publishedId);
+        entityManager.clear();
+        var list = documents.list(successor, project, 0, 1);
+        assertThat(list.totalElements()).isEqualTo(1);
+        assertThat(list.items()).singleElement()
+                .satisfies(item -> assertThat(item.publishedVersionId()).isEqualTo(publishedId));
+        assertThat(documents.getVersion(successor, project, base.documentId(), publishedId).status())
+                .isEqualTo("PUBLISHED");
+
+        var first = documents.recordRead(successor, project, base.documentId(), publishedId);
+        assertThat(first.acknowledgedAt()).isNull();
+        var next = documents.recordRead(successor, project, base.documentId(), publishedId);
+        assertThat(next.firstReadAt()).isEqualTo(first.firstReadAt());
+        assertThat(next.lastReadAt()).isAfterOrEqualTo(first.lastReadAt());
+        assertThat(next.acknowledgedAt()).isNull();
+        assertThat(jdbc.queryForObject(
+                "select count(*) from handover_document_version_read where version_id = ? and user_id = ?",
+                Long.class, publishedId, successor)).isEqualTo(1);
+
+        assertError(() -> documents.getVersion(successor, project, base.documentId(), draftId),
+                ErrorCode.RESOURCE_NOT_FOUND);
+        assertError(() -> documents.recordRead(successor, project, base.documentId(), draftId),
+                ErrorCode.RESOURCE_NOT_FOUND);
+        assertError(() -> documents.recordRead(predecessor, project, base.documentId(), publishedId),
+                ErrorCode.FORBIDDEN);
     }
 
     private Long answerRevision(Long answer, int revision) {

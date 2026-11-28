@@ -5,7 +5,6 @@ import com.afterme.backend.global.exception.ErrorCode;
 import com.afterme.backend.handoverdocument.dto.DraftResponse;
 import com.afterme.backend.handoverdocument.dto.PatchDraftRequest;
 import com.afterme.backend.handoverdocument.dto.DraftSectionInput;
-import com.afterme.backend.handoverdocument.dto.UpdateDraftRequest;
 import com.afterme.backend.handoverdocument.service.HandoverDocumentService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -85,36 +84,37 @@ class HandoverDocumentIntegrationTest {
         DraftResponse draft = documents.getDraft(predecessor, project, task, id);
         Long first = draft.sections().get(0).sectionId();
         Long second = draft.sections().get(1).sectionId();
-        var request = new UpdateDraftRequest(draft.revision(), "Edited", List.of(
-                new UpdateDraftRequest.Section(second, "PROCEDURE", "Second", "Updated"),
-                new UpdateDraftRequest.Section(first, "PROCEDURE", "First", ""),
-                new UpdateDraftRequest.Section(null, "PROCEDURE", "New", "Body")
+        var request = new PatchDraftRequest(draft.revision(), "Edited", List.of(
+                new PatchDraftRequest.Section(second, "PROCEDURE", "Second", "Updated", 0, List.of()),
+                new PatchDraftRequest.Section(first, "PROCEDURE", "First", "", 1, List.of()),
+                new PatchDraftRequest.Section(null, "PROCEDURE", "New", "Body", 2, List.of())
         ));
 
-        DraftResponse saved = documents.updateDraft(predecessor, project, task, id, request);
+        var saved = documents.patchDraft(predecessor, project, draft.documentId(), id, request);
         jdbc.execute("set constraints all immediate");
         entityManager.clear();
 
-        assertThat(saved.revision()).isEqualTo(1);
-        assertThat(saved.sections()).extracting(DraftResponse.Section::title)
+        assertThat(saved.resourceVersion()).isEqualTo(1);
+        assertThat(saved.sections()).extracting(com.afterme.backend.handoverdocument.dto.DocumentVersionResponse.Section::title)
                 .containsExactly("Second", "First", "New");
-        assertThat(saved.sections().get(0).sectionId()).isEqualTo(second);
-        assertThat(saved.sections().get(1).sectionId()).isEqualTo(first);
-        assertThat(saved.sections().get(2).sectionId()).isNotNull();
-        assertThat(documents.getDraft(predecessor, project, task, id)).isEqualTo(saved);
-        assertError(() -> documents.updateDraft(predecessor, project, task, id, request), ErrorCode.CONFLICT);
+        assertThat(saved.sections().get(0).id()).isEqualTo(second);
+        assertThat(saved.sections().get(1).id()).isEqualTo(first);
+        assertThat(saved.sections().get(2).id()).isNotNull();
+        assertThat(documents.getDraft(predecessor, project, task, id).revision()).isEqualTo(saved.resourceVersion());
+        assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), id, request), ErrorCode.CONFLICT);
     }
 
     @Test
     void successorCannotReadOrEditDraft() {
         Long id = generate("document-" + UUID.randomUUID());
         assertError(() -> documents.getDraft(successor, project, task, id), ErrorCode.FORBIDDEN);
-        assertError(() -> documents.updateDraft(successor, project, task, id,
-                new UpdateDraftRequest(0L, "Edited", List.of())), ErrorCode.FORBIDDEN);
+        var draft = documents.getDraft(predecessor, project, task, id);
+        assertError(() -> documents.patchDraft(successor, project, draft.documentId(), id,
+                new PatchDraftRequest(0L, "Edited", List.of())), ErrorCode.FORBIDDEN);
     }
 
     @Test
-    void patchStoresConfirmedSourcesAndChecklistAndRejectsStaleOrUnconfirmedSources() {
+    void patchStoresConfirmedSourcesAndRejectsStaleOrUnconfirmedSources() {
         Long question = insert("""
                 insert into interview_question(session_id,type,template_key,topic,content,sequence,required,created_at)
                 select session_id,'BASE','fixture','OVERVIEW','Question',1,true,current_timestamp
@@ -137,22 +137,18 @@ class HandoverDocumentIntegrationTest {
         assertThat(draft.sections().get(0).sourceAnswerRevisionIds()).containsExactly(confirmed);
 
         var request = new PatchDraftRequest(0L, null, List.of(new PatchDraftRequest.Section(
-                sectionId, "PROCEDURE", null, "Edited", 0, List.of(confirmed),
-                List.of(new PatchDraftRequest.ChecklistItem(null, "Check", true)))));
+                sectionId, "PROCEDURE", null, "Edited", 0, List.of(confirmed))));
         var saved = documents.patchDraft(predecessor, project, draft.documentId(), versionId, request);
         assertThat(saved.createdBy()).isEqualTo(predecessor);
         assertThat(saved.resourceVersion()).isEqualTo(1);
-        assertThat(saved.sections().get(0).checklistItems()).singleElement()
-                .satisfies(item -> assertThat(item.label()).isEqualTo("Check"));
         entityManager.clear();
         var reloaded = documents.getDraft(predecessor, project, task, versionId).sections().get(0);
         assertThat(reloaded.sourceAnswerRevisionIds()).containsExactly(confirmed);
-        assertThat(reloaded.checklistItems()).hasSize(1);
 
         assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), versionId, request),
                 ErrorCode.CONFLICT);
         var invalid = new PatchDraftRequest(1L, null, List.of(new PatchDraftRequest.Section(
-                sectionId, "PROCEDURE", null, "Edited", 0, List.of(unconfirmed), List.of())));
+                sectionId, "PROCEDURE", null, "Edited", 0, List.of(unconfirmed))));
         assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), versionId, invalid),
                 ErrorCode.INVALID_INPUT);
     }
@@ -166,11 +162,8 @@ class HandoverDocumentIntegrationTest {
         assertError(() -> documents.createDraftFromGeneration(task, confirmation, List.of(
                         new DraftSectionInput("UNKNOWN", "Section", "Body")),
                 "document-" + UUID.randomUUID(), predecessor), ErrorCode.INVALID_INPUT);
-        var put = new UpdateDraftRequest(0L, "Draft", List.of(
-                new UpdateDraftRequest.Section(sectionId, "UNKNOWN", "Section", "Body")));
-        assertError(() -> documents.updateDraft(predecessor, project, task, versionId, put), ErrorCode.INVALID_INPUT);
         var patch = new PatchDraftRequest(0L, null, List.of(new PatchDraftRequest.Section(
-                sectionId, "UNKNOWN", null, "Body", 0, List.of(), List.of())));
+                sectionId, "UNKNOWN", null, "Body", 0, List.of())));
         assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), versionId, patch),
                 ErrorCode.INVALID_INPUT);
     }

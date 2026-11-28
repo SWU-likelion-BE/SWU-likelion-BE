@@ -16,10 +16,6 @@ public record PatchDraftRequest(
             @Size(max = 255) String title,
             @NotNull String content,
             @NotNull @PositiveOrZero Integer sortOrder,
-            @NotNull List<@NotNull @Positive Long> sourceAnswerRevisionIds,
-            @NotNull List<@NotNull @Valid ChecklistItem> checklistItems
+            @NotNull List<@NotNull @Positive Long> sourceAnswerRevisionIds
     ) {}
-
-    public record ChecklistItem(@Positive Long id, @NotBlank @Size(max = 255) String label,
-                                @NotNull Boolean required) {}
 }

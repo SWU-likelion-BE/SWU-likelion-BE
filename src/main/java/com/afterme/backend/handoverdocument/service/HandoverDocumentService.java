@@ -3,7 +3,6 @@ package com.afterme.backend.handoverdocument.service;
 import com.afterme.backend.global.exception.BusinessException;
 import com.afterme.backend.global.exception.ErrorCode;
 import com.afterme.backend.handoverdocument.domain.DocumentSection;
-import com.afterme.backend.handoverdocument.domain.DocumentChecklistItem;
 import com.afterme.backend.handoverdocument.dto.DocumentVersionResponse;
 import com.afterme.backend.handoverdocument.dto.PatchDraftRequest;
 import com.afterme.backend.interview.domain.InterviewConfirmation;
@@ -11,7 +10,6 @@ import com.afterme.backend.handoverdocument.domain.DocumentVersion;
 import com.afterme.backend.handoverdocument.domain.HandoverDocument;
 import com.afterme.backend.handoverdocument.dto.DraftResponse;
 import com.afterme.backend.handoverdocument.dto.DraftSectionInput;
-import com.afterme.backend.handoverdocument.dto.UpdateDraftRequest;
 import com.afterme.backend.handoverdocument.repository.DocumentVersionRepository;
 import com.afterme.backend.handoverdocument.repository.HandoverDocumentRepository;
 import com.afterme.backend.handovertask.domain.HandoverTask;
@@ -97,45 +95,6 @@ public class HandoverDocumentService {
     }
 
     @Transactional
-    public DraftResponse updateDraft(Long userId, Long projectId, Long taskId, Long versionId,
-                                     UpdateDraftRequest request) {
-        access.role(userId, projectId, PREDECESSOR);
-        access.mutable(access.lock(projectId));
-
-        DocumentVersion version = requireDraft(projectId, taskId, versionId);
-        if (version.getRevision() != request.revision()) {
-            throw error(CONFLICT);
-        }
-
-        Map<Long, DocumentSection> existing = new HashMap<>();
-        version.getSections().forEach(section -> existing.put(section.getId(), section));
-        Set<Long> seen = new HashSet<>();
-
-        for (int position = 0; position < request.sections().size(); position++) {
-            UpdateDraftRequest.Section section = request.sections().get(position);
-            if (section.sectionId() == null) {
-                version.addSection(section.type(), section.title(), section.content(), position);
-                continue;
-            }
-
-            if (!seen.add(section.sectionId())) {
-                throw error(INVALID_INPUT);
-            }
-            DocumentSection current = existing.remove(section.sectionId());
-            if (current == null) {
-                throw error(RESOURCE_NOT_FOUND);
-            }
-            current.update(section.type(), section.title(), section.content(), position);
-        }
-
-        // Entries left in the map were omitted by the replacement request.
-        version.removeSections(existing.values());
-        version.recordEdit(request.title(), clock.instant().truncatedTo(ChronoUnit.MICROS));
-        versions.flush();
-        return toResponse(version);
-    }
-
-    @Transactional
     public DocumentVersionResponse patchDraft(Long userId, Long projectId, Long documentId, Long versionId,
                                                PatchDraftRequest request) {
         access.role(userId, projectId, PREDECESSOR);
@@ -169,7 +128,6 @@ public class HandoverDocumentService {
                         input.content(), input.sortOrder());
             }
             section.replaceSources(input.sourceAnswerRevisionIds());
-            updateChecklist(section, input.checklistItems());
         }
 
         version.removeSections(remaining.values());
@@ -177,23 +135,6 @@ public class HandoverDocumentService {
                 clock.instant().truncatedTo(ChronoUnit.MICROS));
         versions.flush();
         return toVersionResponse(version);
-    }
-
-    private void updateChecklist(DocumentSection section, List<PatchDraftRequest.ChecklistItem> input) {
-        Map<Long, DocumentChecklistItem> remaining = new HashMap<>();
-        section.getChecklistItems().forEach(item -> remaining.put(item.getId(), item));
-        Set<Long> seen = new HashSet<>();
-        for (PatchDraftRequest.ChecklistItem item : input) {
-            if (item.id() == null) {
-                section.addChecklistItem(item.label().strip(), item.required());
-                continue;
-            }
-            if (!seen.add(item.id())) throw error(INVALID_INPUT);
-            DocumentChecklistItem existing = remaining.remove(item.id());
-            if (existing == null) throw error(RESOURCE_NOT_FOUND);
-            existing.update(item.label().strip(), item.required());
-        }
-        section.removeChecklistItems(remaining.values());
     }
 
     private String nonBlankTitle(String input, String fallback) {
@@ -220,18 +161,11 @@ public class HandoverDocumentService {
         List<DocumentVersionResponse.Section> sections = version.getSections().stream()
                 .sorted(Comparator.comparingInt(DocumentSection::getPosition))
                 .map(section -> new DocumentVersionResponse.Section(section.getId(), section.getType(),
-                        section.getTitle(), section.getContent(), section.getPosition(), sourceIds(section),
-                        checklistItems(section)))
+                        section.getTitle(), section.getContent(), section.getPosition(), sourceIds(section)))
                 .toList();
         return new DocumentVersionResponse(documentId, version.getId(),
                 versions.countByDocument_IdAndIdLessThanEqual(documentId, version.getId()), version.getStatus().name(),
                 version.getTitle(), sections, version.getRevision(), null, version.getCreatedBy());
-    }
-
-    private List<DocumentVersionResponse.ChecklistItem> checklistItems(DocumentSection section) {
-        return section.getChecklistItems().stream()
-                .map(item -> new DocumentVersionResponse.ChecklistItem(item.getId(), item.getLabel(), item.isRequired()))
-                .toList();
     }
 
     private List<Long> sourceIds(DocumentSection section) {
@@ -260,7 +194,7 @@ public class HandoverDocumentService {
         List<DraftResponse.Section> sections = version.getSections().stream()
                 .sorted(Comparator.comparingInt(DocumentSection::getPosition))
                 .map(section -> new DraftResponse.Section(section.getId(), section.getType(),
-                        section.getTitle(), section.getContent(), section.getPosition(), sourceIds(section), checklistItems(section)))
+                        section.getTitle(), section.getContent(), section.getPosition(), sourceIds(section)))
                 .toList();
         return new DraftResponse(version.getDocument().getId(), version.getId(), version.getDocument().getTaskId(),
                 version.getConfirmationId(), version.getTitle(), version.getRevision(), version.getUpdatedAt(), sections);

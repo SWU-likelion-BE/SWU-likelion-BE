@@ -5,7 +5,6 @@ import com.afterme.backend.global.security.LoginUserId;
 import com.afterme.backend.handoverdocument.dto.DraftResponse;
 import com.afterme.backend.handoverdocument.dto.DocumentVersionResponse;
 import com.afterme.backend.handoverdocument.dto.PatchDraftRequest;
-import com.afterme.backend.handoverdocument.dto.UpdateDraftRequest;
 import com.afterme.backend.handoverdocument.service.HandoverDocumentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -21,13 +20,6 @@ public class HandoverDocumentController {
     public ApiResponse<DraftResponse> getDraft(@LoginUserId Long userId, @PathVariable Long projectId,
                                                @PathVariable Long taskId, @PathVariable Long versionId) {
         return ApiResponse.of(service.getDraft(userId, projectId, taskId, versionId));
-    }
-
-    @PutMapping("/tasks/{taskId}/documents/versions/{versionId}/draft")
-    public ApiResponse<DraftResponse> updateDraft(@LoginUserId Long userId, @PathVariable Long projectId,
-                                                  @PathVariable Long taskId, @PathVariable Long versionId,
-                                                  @Valid @RequestBody UpdateDraftRequest request) {
-        return ApiResponse.of(service.updateDraft(userId, projectId, taskId, versionId, request));
     }
 
     @PatchMapping("/documents/{documentId}/versions/{versionId}")

@@ -2,6 +2,7 @@ package com.afterme.backend.qa.controller;
 
 import com.afterme.backend.global.security.*;
 import com.afterme.backend.qa.domain.QaStatus;
+import com.afterme.backend.handover.domain.ParticipantRole;
 import com.afterme.backend.qa.dto.QaDtos.*;
 import com.afterme.backend.qa.service.QaService;
 import com.afterme.backend.user.domain.User;
@@ -92,5 +93,49 @@ class QaControllerTest {
         mvc.perform(post(PATH + "/5/replies").header("Authorization", authorization).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"questionRevision\":0,\"content\":\"Answer\"}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+    }
+
+    @Test void editReplyReturnsAllFieldsUsingAuthenticatedAuthor() throws Exception {
+        given(service.editReply(2L, 1L, 5L, 6L, new EditReply("Changed")))
+                .willReturn(new UpdatedReply(6L, 2L, "Author", ParticipantRole.PREDECESSOR, "Changed", 1, "Original", NOW));
+        mvc.perform(patch(PATH + "/5/replies/6").header("Authorization", token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Changed\",\"authorId\":999}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.replyId").value(6))
+                .andExpect(jsonPath("$.data.authorId").value(2)).andExpect(jsonPath("$.data.authorName").value("Author"))
+                .andExpect(jsonPath("$.data.authorRole").value("PREDECESSOR"))
+                .andExpect(jsonPath("$.data.content").value("Changed"))
+                .andExpect(jsonPath("$.data.questionRevision").value(1))
+                .andExpect(jsonPath("$.data.questionContent").value("Original"))
+                .andExpect(jsonPath("$.data.createdAt").value(NOW.toString()));
+        verify(service).editReply(2L, 1L, 5L, 6L, new EditReply("Changed"));
+    }
+
+    @Test void editReplyRejectsMissingBlankAndOversizedContent() throws Exception {
+        String authorization = token();
+        for (String body : List.of("{}", "{\"content\":null}", "{\"content\":\" \"}",
+                "{\"content\":123}", "{\"content\":true}", "{\"content\":{}}", "{\"content\":[]}",
+                "{\"content\":\"" + "a".repeat(10001) + "\"}")) {
+            mvc.perform(patch(PATH + "/5/replies/6").header("Authorization", authorization).contentType(MediaType.APPLICATION_JSON)
+                    .content(body)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+        verifyNoInteractions(service);
+    }
+
+    @Test void editReplyAcceptsExactlyTenThousandCharacters() throws Exception {
+        String content = "a".repeat(10000);
+        given(service.editReply(2L, 1L, 5L, 6L, new EditReply(content)))
+                .willReturn(new UpdatedReply(6L, 2L, "Author", ParticipantRole.PREDECESSOR, content, 1, "Original", NOW));
+        mvc.perform(patch(PATH + "/5/replies/6").header("Authorization", token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"" + content + "\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.content").value(content));
+    }
+
+    @Test void editReplyRequiresValidAuthentication() throws Exception {
+        mvc.perform(patch(PATH + "/5/replies/6").contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Changed\"}"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        mvc.perform(patch(PATH + "/5/replies/6").header("Authorization", "Bearer invalid").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Changed\"}"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_ACCESS_TOKEN"));
+        verifyNoInteractions(service);
     }
 }

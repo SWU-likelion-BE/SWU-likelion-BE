@@ -56,16 +56,24 @@ class QaServiceIntegrationTest {
         assertThat(service.detail(successor, project, threadId).question().status()).isEqualTo(QaStatus.RESOLVED);
         assertThat(service.list(successor, project, QaStatus.OPEN, 0, 20).items()).isEmpty();
         assertThat(service.list(predecessor, project, QaStatus.RESOLVED, 0, 20).items()).hasSize(1);
+        var storedCreatedAt = service.detail(predecessor, project, threadId).replies().get(0).createdAt();
         service.edit(successor, project, threadId, new EditQuestion(1, "Changed question"));
+        var edited = service.editReply(predecessor, project, threadId, reply.replyId(), new EditReply("Updated answer"));
+        assertThat(edited.authorName()).isEqualTo("Predecessor");
+        assertThat(edited.authorRole()).isEqualTo(com.afterme.backend.handover.domain.ParticipantRole.PREDECESSOR);
+        assertThat(edited.authorId()).isEqualTo(reply.authorId());
+        assertThat(edited.createdAt()).isEqualTo(storedCreatedAt);
         em.flush();
         em.clear();
         Detail detail = service.detail(predecessor, project, threadId);
         assertThat(detail.question().status()).isEqualTo(QaStatus.RESOLVED);
         assertThat(detail.question().revision()).isEqualTo(2);
+        assertThat(detail.question().replyCount()).isEqualTo(1);
         assertThat(detail.replies()).singleElement().satisfies(r -> {
             assertThat(r.replyId()).isEqualTo(reply.replyId());
             assertThat(r.questionContent()).isEqualTo("Original question");
             assertThat(r.questionRevision()).isEqualTo(1);
+            assertThat(r.content()).isEqualTo("Updated answer");
         });
         assertThat(threads.countByProjectIdAndStatus(project, QaStatus.OPEN)).isZero();
         assertThat(jdbc.queryForObject("select count(*) from qa_outbox_event where thread_id = ? and processed_at is null",

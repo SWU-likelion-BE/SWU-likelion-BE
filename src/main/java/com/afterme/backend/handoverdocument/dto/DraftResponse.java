@@ -13,6 +13,7 @@ public record DraftResponse(
         Instant updatedAt,
         List<Section> sections
 ) {
-    public record Section(Long sectionId, String type, String title, String content, int position) {
+    public record Section(Long sectionId, String type, String title, String content, int position,
+                          List<Long> sourceAnswerRevisionIds, List<DocumentVersionResponse.ChecklistItem> checklistItems) {
     }
 }

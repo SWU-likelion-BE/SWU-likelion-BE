@@ -3,6 +3,11 @@ package com.afterme.backend.handoverdocument.domain;
 import jakarta.persistence.*;
 import lombok.Getter;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
+
 @Entity
 @Table(name = "handover_document_section")
 @Getter
@@ -26,6 +31,28 @@ public class DocumentSection {
 
     @Column(nullable = false)
     private int position;
+
+    @ElementCollection
+    @CollectionTable(name = "section_source", joinColumns = @JoinColumn(name = "section_id"))
+    @Column(name = "answer_revision_id", nullable = false)
+    private Set<Long> sourceAnswerRevisionIds = new HashSet<>();
+
+    @OneToMany(mappedBy = "section", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id ASC")
+    private List<DocumentChecklistItem> checklistItems = new ArrayList<>();
+
+    public void replaceSources(List<Long> sourceIds) {
+        sourceAnswerRevisionIds.clear();
+        sourceAnswerRevisionIds.addAll(sourceIds);
+    }
+
+    public void addChecklistItem(String label, boolean required) {
+        checklistItems.add(new DocumentChecklistItem(this, label, required));
+    }
+
+    public void removeChecklistItems(java.util.Collection<DocumentChecklistItem> items) {
+        checklistItems.removeAll(items);
+    }
 
     protected DocumentSection() {
     }

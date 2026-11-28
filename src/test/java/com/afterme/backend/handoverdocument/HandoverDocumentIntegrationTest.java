@@ -193,6 +193,43 @@ class HandoverDocumentIntegrationTest {
                 ErrorCode.INVALID_INPUT);
     }
 
+    @Test
+    void listsPublishedDocumentsAndRecordsReadsPerUserAndVersion() {
+        Long publishedId = generate("document-" + UUID.randomUUID());
+        DraftResponse base = documents.getDraft(predecessor, project, task, publishedId);
+        Long draftId = generate("document-" + UUID.randomUUID());
+        entityManager.flush();
+        assertThat(documents.list(successor, project, 0, 1).items()).isEmpty();
+        assertThat(documents.list(predecessor, project, 0, 1).items()).singleElement()
+                .satisfies(item -> assertThat(item.publishedVersionId()).isNull());
+
+        jdbc.update("update handover_document_version set status = 'PUBLISHED' where id = ?", publishedId);
+        entityManager.clear();
+        var list = documents.list(successor, project, 0, 1);
+        assertThat(list.totalElements()).isEqualTo(1);
+        assertThat(list.items()).singleElement()
+                .satisfies(item -> assertThat(item.publishedVersionId()).isEqualTo(publishedId));
+        assertThat(documents.getVersion(successor, project, base.documentId(), publishedId).status())
+                .isEqualTo("PUBLISHED");
+
+        var first = documents.recordRead(successor, project, base.documentId(), publishedId);
+        assertThat(first.acknowledgedAt()).isNull();
+        var next = documents.recordRead(successor, project, base.documentId(), publishedId);
+        assertThat(next.firstReadAt()).isEqualTo(first.firstReadAt());
+        assertThat(next.lastReadAt()).isAfterOrEqualTo(first.lastReadAt());
+        assertThat(next.acknowledgedAt()).isNull();
+        assertThat(jdbc.queryForObject(
+                "select count(*) from handover_document_version_read where version_id = ? and user_id = ?",
+                Long.class, publishedId, successor)).isEqualTo(1);
+
+        assertError(() -> documents.getVersion(successor, project, base.documentId(), draftId),
+                ErrorCode.RESOURCE_NOT_FOUND);
+        assertError(() -> documents.recordRead(successor, project, base.documentId(), draftId),
+                ErrorCode.RESOURCE_NOT_FOUND);
+        assertError(() -> documents.recordRead(predecessor, project, base.documentId(), publishedId),
+                ErrorCode.FORBIDDEN);
+    }
+
     private Long answerRevision(Long answer, int revision) {
         return insert("""
                 insert into answer_revision(answer_id,revision_no,raw_text,created_by,created_at)

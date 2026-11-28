@@ -2,6 +2,12 @@ package com.afterme.backend.handoverdocument.service;
 
 import com.afterme.backend.global.exception.BusinessException;
 import com.afterme.backend.global.exception.ErrorCode;
+import com.afterme.backend.handover.repository.ProjectParticipantRepository;
+import com.afterme.backend.organization.domain.OrganizationMember;
+import com.afterme.backend.organization.repository.OrganizationMemberRepository;
+import com.afterme.backend.handoverdocument.dto.DocumentListResponse;
+import com.afterme.backend.handoverdocument.dto.DocumentReadResponse;
+import com.afterme.backend.handoverdocument.repository.DocumentReadRepository;
 import com.afterme.backend.handoverdocument.domain.DocumentSection;
 import com.afterme.backend.handoverdocument.dto.DocumentVersionResponse;
 import com.afterme.backend.handoverdocument.dto.PatchDraftRequest;
@@ -20,6 +26,7 @@ import com.afterme.backend.learning.service.LearningAccess;
 import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -35,6 +42,7 @@ import java.util.stream.Collectors;
 
 import static com.afterme.backend.global.exception.ErrorCode.*;
 import static com.afterme.backend.handover.domain.ParticipantRole.PREDECESSOR;
+import static com.afterme.backend.handover.domain.ParticipantRole.SUCCESSOR;
 
 @Service
 @RequiredArgsConstructor
@@ -47,6 +55,9 @@ public class HandoverDocumentService {
     private final LearningAccess access;
     private final Validator validator;
     private final Clock clock;
+    private final ProjectParticipantRepository participants;
+    private final OrganizationMemberRepository members;
+    private final DocumentReadRepository reads;
 
     @Transactional
     public Long createDraftFromGeneration(Long taskId, Long confirmationId, List<DraftSectionInput> sections,
@@ -87,6 +98,48 @@ public class HandoverDocumentService {
                     .replaceSources(section.sourceAnswerRevisionIds());
         }
         return version.getId();
+    }
+
+    @Transactional(readOnly = true)
+    public DocumentListResponse list(Long userId, Long projectId, int page, int size) {
+        boolean canReadDraft = canReadDraft(userId, projectId);
+        if (page < 0 || size < 1 || size > 100) throw error(INVALID_INPUT);
+        var result = documents.findVisible(projectId, canReadDraft, PageRequest.of(page, size));
+        return new DocumentListResponse(result.map(document -> new DocumentListResponse.Item(
+                document.getId(), document.getTaskId(), document.getPublishedVersionId(), document.getTitle()))
+                .getContent(), page, size, result.getTotalElements(), result.getTotalPages());
+    }
+
+    @Transactional(readOnly = true)
+    public DocumentVersionResponse getVersion(Long userId, Long projectId, Long documentId, Long versionId) {
+        boolean canReadDraft = canReadDraft(userId, projectId);
+        DocumentVersion version = requireDocumentVersion(projectId, documentId, versionId);
+        if (version.getStatus() != DocumentVersion.Status.PUBLISHED && !canReadDraft) {
+            throw error(RESOURCE_NOT_FOUND);
+        }
+        return toVersionResponse(version);
+    }
+
+    @Transactional
+    public DocumentReadResponse recordRead(Long userId, Long projectId, Long documentId, Long versionId) {
+        access.role(userId, projectId, SUCCESSOR);
+        access.lock(projectId);
+        DocumentVersion version = requireDocumentVersion(projectId, documentId, versionId);
+        if (version.getStatus() != DocumentVersion.Status.PUBLISHED) throw error(RESOURCE_NOT_FOUND);
+        return reads.record(versionId, userId, clock.instant().truncatedTo(ChronoUnit.MICROS));
+    }
+
+    private boolean canReadDraft(Long userId, Long projectId) {
+        var project = access.project(userId, projectId);
+        var roles = participants.findParticipantsByProjectId(projectId).stream()
+                .filter(p -> p.getMember().isActive() && p.getMember().getUser().getId().equals(userId))
+                .map(p -> p.getRole())
+                .toList();
+        if (roles.contains(PREDECESSOR)) return true;
+        boolean admin = members.findByOrganization_IdAndUser_Id(project.getOrganization().getId(), userId)
+                .map(OrganizationMember::isActiveAdmin).orElse(false);
+        if (!admin && roles.isEmpty()) throw error(RESOURCE_NOT_FOUND);
+        return admin;
     }
 
     @Transactional(readOnly = true)
@@ -196,7 +249,9 @@ public class HandoverDocumentService {
                 .toList();
         return new DocumentVersionResponse(documentId, version.getId(),
                 versions.countByDocument_IdAndIdLessThanEqual(documentId, version.getId()), version.getStatus().name(),
-                version.getTitle(), sections, version.getRevision(), null, version.getCreatedBy());
+                version.getTitle(), sections, version.getRevision(),
+                version.getStatus() == DocumentVersion.Status.PUBLISHED ? version.getUpdatedAt() : null,
+                version.getCreatedBy());
     }
 
     private List<Long> sourceIds(DocumentSection section) {

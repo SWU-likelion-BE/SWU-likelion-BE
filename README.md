@@ -49,6 +49,7 @@ Spring Boot 기반 AfterMe 백엔드 프로젝트입니다.
 | 질문 목록 | `GET /api/handovers/{projectId}/questions` | 프로젝트 접근 권한 | 200 |
 | 질문·답변 상세 | `GET /api/handovers/{projectId}/questions/{threadId}` | 프로젝트 접근 권한 | 200 |
 | 답변 등록 | `POST /api/handovers/{projectId}/questions/{threadId}/replies` | 활성 전임자 | 201 |
+| 답변 본문 수정 | `PATCH /api/handovers/{projectId}/questions/{threadId}/replies/{replyId}` | 답변 작성자 본인인 활성 전임자 | 200 |
 
 등록 본문은 `{"sectionId":4,"content":"질문 내용"}`, 수정은 `{"revision":1,"content":"수정 내용"}`,
 답변은 `{"questionRevision":1,"content":"답변 내용"}`입니다. 작성자 id는 JWT에서 결정합니다.
@@ -57,7 +58,12 @@ Spring Boot 기반 AfterMe 백엔드 프로젝트입니다.
 
 답변 등록 시 명세에 따라 자동으로 `RESOLVED`가 됩니다. 질문 내용을 변경하면 revision이 증가하며, 기존 해결 상태는 유지합니다.
 기존 답변에는 답변 당시 질문 내용과 revision이 보존됩니다. 오래된 revision으로 수정·답변하면 409를 반환합니다.
-수정과 답변은 동일 질문 행을 잠가 처리합니다. 답변 수정 API는 원 API 명세에 없어 추가하지 않았습니다.
+수정과 답변은 동일 질문 행을 잠가 처리합니다. 추가 요구사항에 따라 답변 본문 수정 API를 구현했습니다.
+답변 수정은 `{"content":"수정한 답변"}`을 받으며 공백만인 내용과 10,000자 초과를 차단합니다.
+수정 응답은 `replyId`, `authorId`, `authorName`, `authorRole`, `content`, `questionRevision`, `questionContent`, `createdAt`을 포함합니다.
+본문만 변경하고 작성자·작성 시각·답변 당시 질문 스냅샷·질문 해결 상태·답변 수를 유지합니다. 새 답변 알림은 생성하지 않습니다.
+프로젝트 접근 불가나 경로에 속한 질문·답변이 없으면 404, 전임자 권한 또는 본인 작성 조건이 부족하면 403입니다.
+답변 본문 수정 자체에는 새로운 공개 문서 확인을 요구하지 않습니다. 기존 문서 연결 상태와 무관하게 프로젝트·질문·답변 소속을 검증합니다.
 문서 보완 반영 여부나 완성도 점수는 아직 계산하지 않으며, 문서에 반영되었다는 안내도 생성하지 않습니다.
 
 ### 문서·알림 연동 상태

@@ -63,6 +63,7 @@ public class DocumentSection {
     }
 
     public void update(String type, String title, String content, int position) {
+        DocumentSectionType.requireValid(type);
         this.type = type;
         this.title = title;
         this.content = content;

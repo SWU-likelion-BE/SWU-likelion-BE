@@ -86,9 +86,9 @@ class HandoverDocumentIntegrationTest {
         Long first = draft.sections().get(0).sectionId();
         Long second = draft.sections().get(1).sectionId();
         var request = new UpdateDraftRequest(draft.revision(), "Edited", List.of(
-                new UpdateDraftRequest.Section(second, "PROCESS", "Second", "Updated"),
-                new UpdateDraftRequest.Section(first, "PROCESS", "First", ""),
-                new UpdateDraftRequest.Section(null, "PROCESS", "New", "Body")
+                new UpdateDraftRequest.Section(second, "PROCEDURE", "Second", "Updated"),
+                new UpdateDraftRequest.Section(first, "PROCEDURE", "First", ""),
+                new UpdateDraftRequest.Section(null, "PROCEDURE", "New", "Body")
         ));
 
         DraftResponse saved = documents.updateDraft(predecessor, project, task, id, request);
@@ -130,14 +130,14 @@ class HandoverDocumentIntegrationTest {
                 confirmation, confirmed);
 
         Long versionId = documents.createDraftFromGeneration(task, confirmation, List.of(
-                new DraftSectionInput("PROCESS", "First", "Draft", List.of(confirmed))),
+                new DraftSectionInput("PROCEDURE", "First", "Draft", List.of(confirmed))),
                 "document-" + UUID.randomUUID(), predecessor);
         DraftResponse draft = documents.getDraft(predecessor, project, task, versionId);
         Long sectionId = draft.sections().get(0).sectionId();
         assertThat(draft.sections().get(0).sourceAnswerRevisionIds()).containsExactly(confirmed);
 
         var request = new PatchDraftRequest(0L, null, List.of(new PatchDraftRequest.Section(
-                sectionId, "PROCESS", null, "Edited", 0, List.of(confirmed),
+                sectionId, "PROCEDURE", null, "Edited", 0, List.of(confirmed),
                 List.of(new PatchDraftRequest.ChecklistItem(null, "Check", true)))));
         var saved = documents.patchDraft(predecessor, project, draft.documentId(), versionId, request);
         assertThat(saved.createdBy()).isEqualTo(predecessor);
@@ -152,8 +152,26 @@ class HandoverDocumentIntegrationTest {
         assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), versionId, request),
                 ErrorCode.CONFLICT);
         var invalid = new PatchDraftRequest(1L, null, List.of(new PatchDraftRequest.Section(
-                sectionId, "PROCESS", null, "Edited", 0, List.of(unconfirmed), List.of())));
+                sectionId, "PROCEDURE", null, "Edited", 0, List.of(unconfirmed), List.of())));
         assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), versionId, invalid),
+                ErrorCode.INVALID_INPUT);
+    }
+
+    @Test
+    void rejectsAnUnrecognizedTypeOnGenerationAndDraftEdits() {
+        Long versionId = generate("document-" + UUID.randomUUID());
+        DraftResponse draft = documents.getDraft(predecessor, project, task, versionId);
+        Long sectionId = draft.sections().get(0).sectionId();
+
+        assertError(() -> documents.createDraftFromGeneration(task, confirmation, List.of(
+                        new DraftSectionInput("UNKNOWN", "Section", "Body")),
+                "document-" + UUID.randomUUID(), predecessor), ErrorCode.INVALID_INPUT);
+        var put = new UpdateDraftRequest(0L, "Draft", List.of(
+                new UpdateDraftRequest.Section(sectionId, "UNKNOWN", "Section", "Body")));
+        assertError(() -> documents.updateDraft(predecessor, project, task, versionId, put), ErrorCode.INVALID_INPUT);
+        var patch = new PatchDraftRequest(0L, null, List.of(new PatchDraftRequest.Section(
+                sectionId, "UNKNOWN", null, "Body", 0, List.of(), List.of())));
+        assertError(() -> documents.patchDraft(predecessor, project, draft.documentId(), versionId, patch),
                 ErrorCode.INVALID_INPUT);
     }
 
@@ -166,9 +184,9 @@ class HandoverDocumentIntegrationTest {
 
     private Long generate(String jobId) {
         return documents.createDraftFromGeneration(task, confirmation, List.of(
-                new DraftSectionInput("PROCESS", "First", "One"),
-                new DraftSectionInput("PROCESS", "Second", "Two"),
-                new DraftSectionInput("PROCESS", "Third", "Three")
+                new DraftSectionInput("PROCEDURE", "First", "One"),
+                new DraftSectionInput("PROCEDURE", "Second", "Two"),
+                new DraftSectionInput("PROCEDURE", "Third", "Three")
         ), jobId, predecessor);
     }
 

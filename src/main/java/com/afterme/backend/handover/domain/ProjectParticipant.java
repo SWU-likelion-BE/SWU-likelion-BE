@@ -36,6 +36,10 @@ public class ProjectParticipant {
 
     protected ProjectParticipant(){}
 
+    public HandoverProject getProject() {
+        return project;
+    }
+
     public OrganizationMember getMember() {
         return member;
     }

@@ -12,10 +12,14 @@ import java.util.*;
 @Table(name = "quiz_attempt", uniqueConstraints = @UniqueConstraint(columnNames = {"quiz_set_id", "user_id", "attempt_no"}))
 @Getter
 public class QuizAttempt {
+    public static final int MAX_ATTEMPTS = 3;
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "quiz_set_id") private QuizSet quizSet;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "question_set_id") private QuizSet questionSet;
+    private Long generationJobId;
     @Column(nullable = false) private Long userId;
     @Column(nullable = false) private int attemptNo;
     @Column(nullable = false) private int passingScore;
@@ -42,6 +46,7 @@ public class QuizAttempt {
         if (passingScore < 70 || passingScore > 100) throw new BusinessException(ErrorCode.INVALID_INPUT);
         QuizAttempt attempt = new QuizAttempt();
         attempt.quizSet = set;
+        attempt.questionSet = set;
         attempt.userId = userId;
         attempt.attemptNo = attemptNo;
         attempt.passingScore = passingScore;
@@ -49,9 +54,34 @@ public class QuizAttempt {
         return attempt;
     }
 
+    public static QuizAttempt prepare(QuizSet set, Long userId, int attemptNo, int passingScore, Instant now) {
+        QuizAttempt attempt = start(set, userId, attemptNo, passingScore, now);
+        attempt.questionSet = null;
+        return attempt;
+    }
+
+    public void assignGenerationJob(Long jobId) {
+        if (generationJobId != null || questionSet != null || jobId == null)
+            throw new BusinessException(ErrorCode.CONFLICT);
+        generationJobId = jobId;
+    }
+
+    public void ready(QuizSet set, Long jobId) {
+        if (submittedAt != null || questionSet != null || !Objects.equals(generationJobId, jobId)
+                || !Objects.equals(quizSet.getProjectId(), set.getProjectId())
+                || !Objects.equals(quizSet.getVersionId(), set.getVersionId()))
+            throw new BusinessException(ErrorCode.CONFLICT);
+        questionSet = set;
+    }
+
+    public List<QuizQuestion> getQuestions() {
+        if (questionSet == null) throw new BusinessException(ErrorCode.QUIZ_GENERATION_PENDING);
+        return questionSet.getQuestions();
+    }
+
     public void submit(Map<Long, Integer> submitted, Instant now) {
         if (submittedAt != null) throw new BusinessException(ErrorCode.CONFLICT);
-        List<QuizQuestion> questions = quizSet.getQuestions();
+        List<QuizQuestion> questions = getQuestions();
         if (submitted == null || submitted.size() != questions.size()) invalid();
         int correct = 0;
         for (QuizQuestion question : questions) {

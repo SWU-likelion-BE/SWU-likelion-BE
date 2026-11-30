@@ -10,6 +10,9 @@ import java.util.List;
 @Table(name = "quiz_set")
 @Getter
 public class QuizSet {
+    @Column(nullable = false) private boolean attemptOnly;
+
+    public void markAttemptOnly() { this.attemptOnly = true; }
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     @Column(nullable = false) private Long projectId;

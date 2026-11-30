@@ -15,6 +15,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -27,6 +28,7 @@ public class QuizService {
     private final QuizSetRepository quizzes;
     private final QuizAttemptRepository attempts;
     private final CompletionCriteriaRepository criteriaRepository;
+    private final QuizGenerationService generation;
     private final Clock clock;
 
     public QuizPage list(Long userId, Long projectId, int page, int size) {
@@ -42,22 +44,40 @@ public class QuizService {
     @Transactional
     public AttemptStarted start(Long userId, Long projectId, Long quizSetId) {
         requireSuccessor(userId, projectId);
+        projects.findByIdForUpdate(projectId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
         // Serialize starts/submissions for this quiz to prevent duplicate attempts and cooldown races.
         QuizSet quiz = lockedQuiz(projectId, quizSetId);
         QuizAttempt latest = attempts.findFirstByQuizSet_IdAndUserIdOrderByAttemptNoDesc(quizSetId, userId).orElse(null);
         if (latest != null && latest.getSubmittedAt() == null) return started(latest);
+        if (latest != null && latest.getAttemptNo() >= QuizAttempt.MAX_ATTEMPTS) fail(ErrorCode.QUIZ_ATTEMPTS_EXHAUSTED);
         if (latest != null && latest.getNextAllowedAt() != null
-                && clock.instant().isBefore(latest.getNextAllowedAt())) fail(ErrorCode.CONFLICT);
-        QuizAttempt attempt = attempts.save(QuizAttempt.start(quiz, userId,
-                latest == null ? 1 : latest.getAttemptNo() + 1, passingScore(projectId), clock.instant()));
+                && clock.instant().isBefore(latest.getNextAllowedAt())) fail(ErrorCode.QUIZ_RETRY_WAIT);
+        QuizAttempt attempt = attempts.save(latest == null
+                ? QuizAttempt.start(quiz, userId, 1, passingScore(projectId), clock.instant())
+                : QuizAttempt.prepare(quiz, userId, latest.getAttemptNo() + 1, passingScore(projectId), clock.instant()));
+        if (latest != null) generation.prepareRetake(attempt);
         return started(attempt);
+    }
+
+    public AttemptHistory history(Long userId, Long projectId, Long quizSetId) {
+        requireSuccessor(userId, projectId);
+        quizzes.findByIdAndProjectId(quizSetId, projectId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        var all = attempts.findByQuizSet_IdAndUserIdOrderByAttemptNoAsc(quizSetId, userId);
+        var latest = all.isEmpty() ? null : all.get(all.size() - 1);
+        int remaining = latest == null ? QuizAttempt.MAX_ATTEMPTS : Math.max(0, QuizAttempt.MAX_ATTEMPTS - latest.getAttemptNo());
+        var ongoing = latest != null && latest.getSubmittedAt() == null ? latest : null;
+        Instant next = remaining == 0 || latest == null || ongoing != null ? null : latest.getNextAllowedAt();
+        return new AttemptHistory(all.stream().filter(a -> a.getSubmittedAt() != null)
+                .map(a -> new AttemptSummary(a.getId(), a.getAttemptNo(), a.getCorrectCount(), a.getTotalCount(),
+                        a.getPassed(), a.getSubmittedAt())).toList(), next, remaining, ongoing == null ? null : started(ongoing));
     }
 
     public AttemptQuestions questions(Long userId, Long projectId, Long quizSetId, Long attemptId) {
         requireSuccessor(userId, projectId);
         QuizAttempt attempt = ownedAttempt(userId, projectId, quizSetId, attemptId);
-        return new AttemptQuestions(attempt.getId(), attempt.getAttemptNo(), attempt.getPassingScore(), attempt.getQuizSet().getQuestions().stream()
-                .map(q -> new Question(q.getId(), "MULTIPLE_CHOICE", q.getStem(), q.getOptions(), q.getTopic())).toList());
+        requireReady(attempt);
+        return new AttemptQuestions(attempt.getId(), attempt.getAttemptNo(), attempt.getPassingScore(), attempt.getQuestions().stream()
+                .map(q -> new Question(q.getId(), "MULTIPLE_CHOICE", q.getStem(), q.getOptions(), q.getTopic(), q.getCategory())).toList());
     }
 
     @Transactional
@@ -66,6 +86,7 @@ public class QuizService {
         projects.findByIdForUpdate(projectId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
         lockedQuiz(projectId, quizSetId);
         QuizAttempt attempt = ownedAttempt(userId, projectId, quizSetId, attemptId);
+        requireReady(attempt);
         Map<Long, Integer> answers = new HashMap<>();
         for (Answer answer : request.answers()) {
             if (answers.putIfAbsent(answer.questionId(), answer.selectedOption()) != null) fail(ErrorCode.INVALID_INPUT);
@@ -83,16 +104,16 @@ public class QuizService {
 
     private Result toResult(QuizAttempt attempt) {
         Map<Long, Integer> answers = attempt.getAnswers();
-        List<QuestionResult> questions = attempt.getQuizSet().getQuestions().stream().map(q -> {
+        List<QuestionResult> questions = attempt.getQuestions().stream().map(q -> {
             int selected = answers.get(q.getId());
             return new QuestionResult(q.getId(), q.getStem(), q.getOptions(), selected, q.getCorrectOption(),
-                    selected == q.getCorrectOption(), q.getExplanation(), q.getSectionId(), q.getTopic());
+                    selected == q.getCorrectOption(), q.getExplanation(), q.getSectionId(), q.getTopic(), q.getCategory());
         }).toList();
         List<TopicResult> topics = questions.stream().collect(Collectors.groupingBy(
                 QuestionResult::topic, TreeMap::new, Collectors.toList())).entrySet().stream()
                 .map(e -> new TopicResult(e.getKey(), (int) e.getValue().stream().filter(QuestionResult::correct).count(),
                         e.getValue().size())).toList();
-        return new Result(attempt.getId(), attempt.getCorrectCount(), attempt.getTotalCount(), attempt.getScore(),
+        return new Result(attempt.getId(), attempt.getAttemptNo(), attempt.getCorrectCount(), attempt.getTotalCount(), attempt.getScore(),
                 attempt.getPassingScore(), attempt.getPassed(), attempt.getSubmittedAt(),
                 attempt.getNextAllowedAt(), attempt.getQuizSet().getVersionId(), questions, topics);
     }
@@ -126,6 +147,14 @@ public class QuizService {
                 .orElse(CompletionCriteria.DEFAULT_QUIZ_PASSING_SCORE);
     }
 
-    private AttemptStarted started(QuizAttempt a) { return new AttemptStarted(a.getId(), a.getAttemptNo(), a.getPassingScore(), a.getStartedAt()); }
+    private void requireReady(QuizAttempt a) {
+        if (a.getQuestionSet() == null) fail("FAILED".equals(generation.preparationStatus(a))
+                ? ErrorCode.QUIZ_GENERATION_FAILED : ErrorCode.QUIZ_GENERATION_PENDING);
+    }
+    private AttemptStarted started(QuizAttempt a) {
+        return new AttemptStarted(a.getId(), a.getAttemptNo(), a.getPassingScore(), a.getStartedAt(),
+                a.getGenerationJobId() == null ? null : "quiz-" + a.getGenerationJobId(),
+                a.getQuestionSet() != null ? "READY" : generation.preparationStatus(a));
+    }
     private static void fail(ErrorCode code) { throw new BusinessException(code); }
 }

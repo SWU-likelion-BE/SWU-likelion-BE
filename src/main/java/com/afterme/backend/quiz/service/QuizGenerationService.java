@@ -26,11 +26,17 @@ public class QuizGenerationService {
     private final QuizGenerationJobRepository jobs;
     private final QuizSetRepository quizzes;
     private final CompletionCriteriaRepository criteria;
+    private final QuizAttemptRepository attempts;
     private final Clock clock;
     public record Request(@NotNull @Positive Long versionId, @NotBlank @Size(max = 100) String idempotencyKey) {}
     public record Job(String jobId, String type, Long versionId, String status, Long quizSetId, String errorCode, Instant createdAt) {}
     public record Input(Long internalJobId, Long projectId, Long versionId, List<Section> sections) {}
-    public record GeneratedQuestion(String stem, List<String> options, int correctOption, String explanation, Long sectionId) {}
+    public record GeneratedQuestion(String stem, List<String> options, int correctOption, String explanation, Long sectionId,
+                                    QuizQuestion.Category category) {
+        public GeneratedQuestion(String stem, List<String> options, int correctOption, String explanation, Long sectionId) {
+            this(stem, options, correctOption, explanation, sectionId, null);
+        }
+    }
     public record Output(List<GeneratedQuestion> questions, String provider, String model, String promptVersion) {}
 
     @Transactional
@@ -55,8 +61,28 @@ public class QuizGenerationService {
     /** Called by the shared AI job adapter, not an unauthenticated HTTP endpoint. */
     public Job status(Long userId, Long projectId, String jobId) {
         access.project(userId, projectId);
-        return view(jobs.findByIdAndProjectId(parseJobId(jobId), projectId)
-                .orElseThrow(() -> error(ErrorCode.RESOURCE_NOT_FOUND)));
+        var job = jobs.findByIdAndProjectId(parseJobId(jobId), projectId)
+                .orElseThrow(() -> error(ErrorCode.RESOURCE_NOT_FOUND));
+        if (job.getTargetAttemptId() != null && !Objects.equals(userId, job.getRequestedBy())) throw error(ErrorCode.FORBIDDEN);
+        return view(job);
+    }
+
+    /** Called only after QuizService has authorized and locked the project and logical quiz. */
+    @Transactional
+    public void prepareRetake(QuizAttempt attempt) {
+        var quiz = attempt.getQuizSet();
+        var version = documents.requirePublishedVersion(quiz.getProjectId(), quiz.getVersionId());
+        validateVersion(quiz.getProjectId(), quiz.getVersionId(), version);
+        var job = QuizGenerationJob.queue(quiz.getProjectId(), version.documentId(), version.versionId(), attempt.getUserId(),
+                "retake-" + UUID.randomUUID(), attempt.getPassingScore(), version.sections(), clock.instant());
+        job.targetAttempt(attempt.getId());
+        job = jobs.save(job);
+        attempt.assignGenerationJob(job.getId());
+    }
+
+    public String preparationStatus(QuizAttempt attempt) {
+        if (attempt.getGenerationJobId() == null) return "QUEUED";
+        return jobs.findById(attempt.getGenerationJobId()).map(j -> j.getStatus().name()).orElse("FAILED");
     }
 
     /** Atomically claimed by an AI worker; the external AI call happens after this transaction returns. */
@@ -71,10 +97,11 @@ public class QuizGenerationService {
 
     @Transactional
     public Long complete(Long id, Output output) {
+        Long projectId = jobs.findProjectIdById(id).orElseThrow(() -> error(ErrorCode.RESOURCE_NOT_FOUND));
+        access.lock(projectId);
         var job = jobs.findForUpdate(id).orElseThrow(() -> error(ErrorCode.RESOURCE_NOT_FOUND));
         if (job.getStatus() == QuizGenerationJob.Status.SUCCEEDED) return job.getQuizSetId();
         if (job.getStatus() != QuizGenerationJob.Status.RUNNING) throw error(ErrorCode.CONFLICT);
-        access.lock(job.getProjectId());
         var version = documents.requirePublishedVersion(job.getProjectId(), job.getVersionId());
         validateVersion(job.getProjectId(), job.getVersionId(), version);
         if (!Objects.equals(version.documentId(), job.getDocumentId())) throw error(ErrorCode.RESOURCE_NOT_FOUND);
@@ -87,10 +114,17 @@ public class QuizGenerationService {
         try {
             for (var q : output.questions()) {
                 if (q == null || !originalSources.containsKey(q.sectionId()) || !currentSources.contains(q.sectionId())) throw error(ErrorCode.INVALID_INPUT);
-                questions.add(QuizQuestion.multipleChoice(q.stem(), q.options(), q.correctOption(), q.explanation(), q.sectionId(), originalSources.get(q.sectionId())));
+                questions.add(QuizQuestion.multipleChoice(q.stem(), q.options(), q.correctOption(), q.explanation(), q.sectionId(),
+                        originalSources.get(q.sectionId()), q.category()));
             }
         } catch (IllegalArgumentException e) { throw error(ErrorCode.INVALID_INPUT); }
-        var quiz = quizzes.save(QuizSet.ready(job.getProjectId(), job.getVersionId(), job.getPassingScore(), questions));
+        var quiz = QuizSet.ready(job.getProjectId(), job.getVersionId(), job.getPassingScore(), questions);
+        if (job.getTargetAttemptId() != null) quiz.markAttemptOnly();
+        quiz = quizzes.save(quiz);
+        if (job.getTargetAttemptId() != null) {
+            var attempt = attempts.findById(job.getTargetAttemptId()).orElseThrow(() -> error(ErrorCode.RESOURCE_NOT_FOUND));
+            attempt.ready(quiz, job.getId());
+        }
         job.succeed(quiz.getId(), output.provider(), output.model(), output.promptVersion(), clock.instant());
         return quiz.getId();
     }
@@ -111,6 +145,7 @@ public class QuizGenerationService {
         var job = jobs.findForUpdate(parseJobId(jobId))
                 .filter(j -> Objects.equals(j.getProjectId(), projectId))
                 .orElseThrow(() -> error(ErrorCode.RESOURCE_NOT_FOUND));
+        if (job.getTargetAttemptId() != null && !Objects.equals(userId, job.getRequestedBy())) throw error(ErrorCode.FORBIDDEN);
         if (job.getStatus() != QuizGenerationJob.Status.FAILED) throw error(ErrorCode.CONFLICT);
         job.retry();
         return view(job);

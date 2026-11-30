@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Optional;
 
 public interface QuizGenerationJobRepository extends JpaRepository<QuizGenerationJob, Long> {
+    @Query("select j.projectId from QuizGenerationJob j where j.id = :id")
+    Optional<Long> findProjectIdById(@Param("id") Long id);
     Optional<QuizGenerationJob> findByProjectIdAndRequestKey(Long projectId, String requestKey);
     Optional<QuizGenerationJob> findByIdAndProjectId(Long id, Long projectId);
     Page<QuizGenerationJob> findByStatus(QuizGenerationJob.Status status, Pageable pageable);

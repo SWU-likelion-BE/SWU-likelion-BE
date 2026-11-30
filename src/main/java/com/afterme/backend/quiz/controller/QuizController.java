@@ -28,6 +28,12 @@ public class QuizController {
         return ResponseEntity.status(201).body(ApiResponse.of(service.start(userId, projectId, quizSetId)));
     }
 
+    @GetMapping("/{quizSetId}/attempts")
+    public ApiResponse<AttemptHistory> history(@LoginUserId Long userId, @PathVariable Long projectId,
+                                               @PathVariable Long quizSetId) {
+        return ApiResponse.of(service.history(userId, projectId, quizSetId));
+    }
+
     @GetMapping("/{quizSetId}/attempts/{attemptId}")
     public ApiResponse<AttemptQuestions> questions(@LoginUserId Long userId, @PathVariable Long projectId,
                                                   @PathVariable Long quizSetId, @PathVariable Long attemptId) {

@@ -11,6 +11,10 @@ import java.time.Instant;
 import java.util.Optional;
 
 public interface DocumentVersionRepository extends JpaRepository<DocumentVersion, Long> {
+    @EntityGraph(attributePaths = {"document", "sections"})
+    @Query("select v from DocumentVersion v join HandoverTask task on task.id = v.document.taskId "
+            + "where v.id = :versionId and task.projectId = :projectId and v.status = 'PUBLISHED'")
+    Optional<DocumentVersion> findPublishedForQuiz(@Param("projectId") Long projectId, @Param("versionId") Long versionId);
     Optional<DocumentVersion> findByGenerationJobId(String generationJobId);
 
     @EntityGraph(attributePaths = {"document", "sections"})

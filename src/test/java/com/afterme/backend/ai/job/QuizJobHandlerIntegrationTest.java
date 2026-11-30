@@ -157,7 +157,7 @@ class QuizJobHandlerIntegrationTest {
     private OpenAiClient.Result result(Long sectionId) {
         var content = JsonMapper.shared().readTree("""
                 {"questions":[{"stem":"공용 계정 비밀번호를 잊었다면?","options":["총무에게 문의","회장에게 문의","새로 가입","포기"],
-                "correctOption":0,"explanation":"공용 계정 비밀번호는 총무가 관리한다.","sectionId":%d}]}
+                "correctOption":0,"explanation":"공용 계정 비밀번호는 총무가 관리한다.","sectionId":%d,"category":"KNOWLEDGE"}]}
                 """.formatted(sectionId));
         return new OpenAiClient.Result(content, "test-model");
     }

@@ -24,6 +24,7 @@ public class QuizGenerationJob {
     private Instant startedAt;
     private Instant finishedAt;
     private Long quizSetId;
+    @Column(unique = true) private Long targetAttemptId;
     @Column(length = 100) private String errorCode;
     private String provider;
     private String model;
@@ -43,6 +44,10 @@ public class QuizGenerationJob {
     }
 
     protected QuizGenerationJob() {}
+    public void targetAttempt(Long attemptId) {
+        if (attemptId == null || targetAttemptId != null) throw new IllegalArgumentException("Invalid target attempt");
+        targetAttemptId = attemptId;
+    }
     public static QuizGenerationJob queue(Long projectId, Long documentId, Long versionId, Long userId,
                                           String key, int passingScore, List<Section> sections, Instant now) {
         var job = new QuizGenerationJob();

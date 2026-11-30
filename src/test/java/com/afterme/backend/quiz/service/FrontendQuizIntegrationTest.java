@@ -45,7 +45,7 @@ class FrontendQuizIntegrationTest {
         Long session = insert("insert into interview_session(project_id,task_id,status,created_by,created_at,updated_at) values (?,?,'CONFIRMED',?,now(),now()) returning id", project, task, predecessor);
         Long confirmation = insert("insert into interview_confirmation(session_id,confirmed_by,confirmed_at) values (?,?,now()) returning id", session, predecessor);
         version = documents.createDraftFromGeneration(task, confirmation,
-                List.of(new DraftSectionInput("PROCESS", "Procedure", "Contact the manager when the system fails.")), "doc-" + UUID.randomUUID());
+                List.of(new DraftSectionInput("PROCEDURE", "Procedure", "Contact the manager when the system fails.")), "doc-" + UUID.randomUUID(), predecessor);
         var draft = documents.getDraft(predecessor, project, task, version);
         documents.publish(predecessor, project, draft.documentId(), version, draft.revision());
         section = draft.sections().get(0).sectionId();

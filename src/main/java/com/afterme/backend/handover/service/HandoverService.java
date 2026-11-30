@@ -247,12 +247,12 @@ public class HandoverService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
         //권한 및 상태 확인
-        boolean isActiveAdmin = organizationMemberRepository
-                .findByOrganization_IdAndUser_Id(project.getOrganization().getId(), userId)
-                .map(OrganizationMember::isActiveAdmin)
-                .orElse(false);
+        boolean isActivePredecessor = projectParticipantRepository.findParticipantsByProjectId(projectId).stream()
+                .anyMatch(participant -> participant.getRole() == ParticipantRole.PREDECESSOR
+                        && participant.getMember().isActive()
+                        && participant.getMember().getUser().getId().equals(userId));
 
-        if(!isActiveAdmin) {
+        if (!isActivePredecessor) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 

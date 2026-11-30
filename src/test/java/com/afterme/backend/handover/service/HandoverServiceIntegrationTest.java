@@ -216,6 +216,7 @@ class HandoverServiceIntegrationTest {
 
     @Test
     void extendsDeadlineAtUpperBoundAndRejectsStaleVersion() {
+        jdbc.update("UPDATE organization_member SET organization_role = 'MEMBER' WHERE id = ?", memberId);
         Long projectId = createProjectForExtension();
         LocalDate deadline = today.plusDays(31);
 
@@ -244,9 +245,21 @@ class HandoverServiceIntegrationTest {
     }
 
     @Test
-    void rejectsDeadlineExtensionByNonAdmin() {
+    void rejectsDeadlineExtensionBySuccessorEvenWhenTheyAreAnOrganizationAdmin() {
         Long projectId = createProjectForExtension();
-        jdbc.update("UPDATE organization_member SET organization_role = 'MEMBER' WHERE id = ?", memberId);
+        entityManager.flush();
+        jdbc.update("UPDATE project_participant SET role = 'SUCCESSOR' WHERE project_id = ? AND member_id = ?",
+                projectId, memberId);
+        entityManager.clear();
+
+        assertExtensionRejected(userId, projectId, today.plusDays(2), 0L, ErrorCode.FORBIDDEN);
+    }
+
+    @Test
+    void rejectsDeadlineExtensionByOrganizationAdminOutsideTheProject() {
+        Long projectId = createProjectForExtension();
+        entityManager.flush();
+        jdbc.update("DELETE FROM project_participant WHERE project_id = ? AND member_id = ?", projectId, memberId);
         entityManager.clear();
 
         assertExtensionRejected(userId, projectId, today.plusDays(2), 0L, ErrorCode.FORBIDDEN);

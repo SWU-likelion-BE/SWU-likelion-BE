@@ -51,7 +51,7 @@ class HandoverInvitationServiceIntegrationTest {
                 """, Long.class, organizationId, predecessorId);
         var project = handovers.create(predecessorId, new CreateHandoverRequest(
                 organizationId.toString(), "Test handover", "Treasurer",
-                LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(1), List.of(memberId.toString())));
+                LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(1), List.of(memberId.toString()), "LINKER", null));
         projectId = Long.valueOf(project.id());
     }
 
@@ -59,7 +59,11 @@ class HandoverInvitationServiceIntegrationTest {
     void previewsWithoutJoiningAndConsumesCodeOnJoin() {
         String code = invitations.create(predecessorId, projectId, request).code();
 
-        assertThat(invitations.preview(successorId, code).organizationId()).isEqualTo(organizationId.toString());
+        var preview = invitations.preview(successorId, code);
+        assertThat(preview.organizationId()).isEqualTo(organizationId.toString());
+        assertThat(preview.organizationName()).isEqualTo("LINKER");
+        assertThat(preview.projectTitle()).isEqualTo("Test handover");
+        assertThat(preview.roleName()).isEqualTo(request.roleName());
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM organization_member WHERE organization_id = ? AND user_id = ?",
                 Long.class, organizationId, successorId)).isZero();

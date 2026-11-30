@@ -4,6 +4,7 @@ public record HandoverInvitationPreviewResponse(
         String organizationId,
         String projectId,
         String projectTitle,
-        String roleName
+        String roleName,
+        String organizationName
 ) {
 }

@@ -42,9 +42,10 @@ class OpenAiDocumentSmokeTest {
                                 "마감 하루 전에는 포털이 느려지니 24일 전에 올리세요.")));
 
         long started = System.currentTimeMillis();
-        var sections = DocumentPrompt.toSections(client.request(DocumentPrompt.SYSTEM, DocumentPrompt.user(input),
-                DocumentPrompt.SCHEMA_NAME, DocumentPrompt.SCHEMA), Set.of(101L, 102L, 103L, 104L, 105L, 106L, 107L));
-        System.out.printf("소요 %dms%n", System.currentTimeMillis() - started);
+        var result = client.request(DocumentPrompt.SYSTEM, DocumentPrompt.user(input),
+                DocumentPrompt.SCHEMA_NAME, DocumentPrompt.SCHEMA);
+        System.out.printf("소요 %dms%n원본 응답: %s%n", System.currentTimeMillis() - started, result.content());
+        var sections = DocumentPrompt.toSections(result, Set.of(101L, 102L, 103L, 104L, 105L, 106L, 107L));
         sections.forEach(s -> System.out.printf("## %s %s%n%s%n", s.title(), s.sourceAnswerRevisionIds(), s.content()));
 
         assertThat(sections).isNotEmpty();

@@ -91,7 +91,10 @@ class FrontendQuizIntegrationTest {
         assertThat(history.nextAllowedAt()).isNull();
         error(() -> quiz.start(successor, project, set), ErrorCode.QUIZ_ATTEMPTS_EXHAUSTED);
         assertThat(quiz.result(successor, project, set, attemptIds.get(0)).questions().get(0).questionId()).isEqualTo(questionIds.get(0));
-        assertThat(quiz.list(successor, project, 0, 20).items()).hasSize(1);
+        assertThat(quiz.list(successor, project, 0, 20).items()).singleElement().satisfies(item -> {
+            assertThat(item.maxAttempts()).isEqualTo(3);
+            assertThat(item.attempts()).extracting(AttemptSummary::attemptNo).containsExactly(3, 2, 1);
+        });
         Long privateSet = jdbc.queryForObject("select question_set_id from quiz_attempt where id=?", Long.class, attemptIds.get(1));
         error(() -> quiz.start(successor, project, privateSet), ErrorCode.RESOURCE_NOT_FOUND);
     }
@@ -104,6 +107,8 @@ class FrontendQuizIntegrationTest {
         assertThat(history.attempts()).singleElement().satisfies(a -> assertThat(a.passed()).isFalse());
         assertThat(history.remainingAttempts()).isEqualTo(2);
         assertThat(history.nextAllowedAt()).isEqualTo(result.nextAllowedAt());
+        assertThat(quiz.list(successor, project, 0, 20).items().get(0).attempts())
+                .singleElement().satisfies(attempt -> assertThat(attempt.nextAllowedAt()).isEqualTo(result.nextAllowedAt()));
         error(() -> quiz.start(successor, project, set), ErrorCode.QUIZ_RETRY_WAIT);
         assertThat(jdbc.queryForObject("select count(*) from quiz_generation_job where project_id=?", Long.class, project)).isEqualTo(1);
         jdbc.update("update quiz_attempt set next_allowed_at=now()-interval '1 second' where id=?", first.attemptId());
@@ -135,6 +140,10 @@ class FrontendQuizIntegrationTest {
         Long another = user();
         Long organization = jdbc.queryForObject("select organization_id from handover_project where id=?", Long.class, project);
         participant(organization, another, "MEMBER", "SUCCESSOR");
+        assertThat(quiz.list(successor, project, 0, 20).items().get(0).attempts())
+                .extracting(AttemptSummary::attemptId).containsExactly(first.attemptId());
+        assertThat(quiz.list(another, project, 0, 20).items().get(0).attempts()).isEmpty();
+        assertThat(quiz.list(predecessor, project, 0, 20).items().get(0).attempts()).isEmpty();
         assertThat(quiz.history(another, project, set).attempts()).isEmpty();
         assertThat(quiz.history(another, project, set).remainingAttempts()).isEqualTo(3);
         error(() -> generation.status(another, project, second.generationJobId()), ErrorCode.FORBIDDEN);

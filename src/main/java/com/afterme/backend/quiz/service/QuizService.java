@@ -36,8 +36,14 @@ public class QuizService {
         if (page < 0 || size < 1 || size > 100) fail(ErrorCode.INVALID_INPUT);
         var result = quizzes.findByProjectId(projectId, PageRequest.of(page, size, Sort.by("id").descending()));
         int passingScore = passingScore(projectId);
+        var quizSetIds = result.getContent().stream().map(QuizSet::getId).toList();
+        Map<Long, List<AttemptSummary>> attemptsByQuiz = quizSetIds.isEmpty() ? Map.of()
+                : attempts.findByQuizSet_IdInAndUserIdAndSubmittedAtIsNotNullOrderByAttemptNoDesc(quizSetIds, userId)
+                        .stream().collect(Collectors.groupingBy(attempt -> attempt.getQuizSet().getId(),
+                                Collectors.mapping(this::attemptSummary, Collectors.toList())));
         return new QuizPage(result.map(q -> new QuizSummary(q.getId(), q.getVersionId(),
-                passingScore, q.getQuestions().size())).getContent(),
+                passingScore, q.getQuestions().size(), attemptsByQuiz.getOrDefault(q.getId(), List.of()),
+                QuizAttempt.MAX_ATTEMPTS)).getContent(),
                 page, size, result.getTotalElements(), result.getTotalPages());
     }
 
@@ -68,8 +74,13 @@ public class QuizService {
         var ongoing = latest != null && latest.getSubmittedAt() == null ? latest : null;
         Instant next = remaining == 0 || latest == null || ongoing != null ? null : latest.getNextAllowedAt();
         return new AttemptHistory(all.stream().filter(a -> a.getSubmittedAt() != null)
-                .map(a -> new AttemptSummary(a.getId(), a.getAttemptNo(), a.getCorrectCount(), a.getTotalCount(),
-                        a.getPassed(), a.getSubmittedAt())).toList(), next, remaining, ongoing == null ? null : started(ongoing));
+                .map(this::attemptSummary).toList(), next, remaining, ongoing == null ? null : started(ongoing));
+    }
+
+    private AttemptSummary attemptSummary(QuizAttempt attempt) {
+        Instant next = attempt.getAttemptNo() >= QuizAttempt.MAX_ATTEMPTS ? null : attempt.getNextAllowedAt();
+        return new AttemptSummary(attempt.getId(), attempt.getAttemptNo(), attempt.getCorrectCount(),
+                attempt.getTotalCount(), attempt.getPassed(), attempt.getSubmittedAt(), next);
     }
 
     public AttemptQuestions questions(Long userId, Long projectId, Long quizSetId, Long attemptId) {

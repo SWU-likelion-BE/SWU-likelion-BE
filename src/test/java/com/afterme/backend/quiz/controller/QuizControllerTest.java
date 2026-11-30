@@ -43,7 +43,8 @@ class QuizControllerTest {
 
     @Test void historyReturnsSubmittedRecordsAndAvailabilityForAuthenticatedUser() throws Exception {
         given(service.history(2L, 1L, 4L)).willReturn(new AttemptHistory(
-                List.of(new AttemptSummary(7L, 1, 3, 5, false, NOW)), NOW.plusSeconds(259200), 2, null));
+                List.of(new AttemptSummary(7L, 1, 3, 5, false, NOW, NOW.plusSeconds(259200))),
+                NOW.plusSeconds(259200), 2, null));
         mvc.perform(get(PATH).header("Authorization", token())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.attempts[0].attemptId").value(7))
                 .andExpect(jsonPath("$.data.attempts[0].attemptNo").value(1))

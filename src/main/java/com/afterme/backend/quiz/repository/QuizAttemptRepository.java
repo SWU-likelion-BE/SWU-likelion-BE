@@ -24,6 +24,8 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, Long> 
     }
 
     List<QuizAttempt> findByQuizSet_IdAndUserIdOrderByAttemptNoAsc(Long quizSetId, Long userId);
+    List<QuizAttempt> findByQuizSet_IdInAndUserIdAndSubmittedAtIsNotNullOrderByAttemptNoDesc(
+            Collection<Long> quizSetIds, Long userId);
     List<QuizAttempt> findByQuizSet_ProjectIdAndUserIdInAndSubmittedAtIsNotNull(Long projectId, Collection<Long> userIds);
     Optional<QuizAttempt> findFirstByQuizSet_IdAndUserIdOrderByAttemptNoDesc(Long quizSetId, Long userId);
     Optional<QuizAttempt> findByIdAndQuizSet_IdAndUserId(Long id, Long quizSetId, Long userId);

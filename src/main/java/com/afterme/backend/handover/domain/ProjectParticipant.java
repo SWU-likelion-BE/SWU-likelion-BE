@@ -23,15 +23,19 @@ public class ProjectParticipant {
     @Column(name = "role", nullable = false)
     private ParticipantRole role;
 
+    @Column(name = "role_name", length = 255)
+    private String roleName;
 
     private ProjectParticipant(
             HandoverProject project,
             OrganizationMember member,
-            ParticipantRole role
+            ParticipantRole role,
+            String roleName
     ){
         this.project = project;
         this.member = member;
         this.role = role;
+        this.roleName = roleName;
     }
 
     protected ProjectParticipant(){}
@@ -48,15 +52,19 @@ public class ProjectParticipant {
         return role;
     }
 
-    public static ProjectParticipant successor(HandoverProject project, OrganizationMember member) {
-        return new ProjectParticipant(project, member, ParticipantRole.SUCCESSOR);
+    public String getRoleName() {
+        return roleName;
+    }
+
+    public static ProjectParticipant successor(HandoverProject project, OrganizationMember member, String roleName) {
+        return new ProjectParticipant(project, member, ParticipantRole.SUCCESSOR, roleName);
     }
 
     public static ProjectParticipant predecessor(
             HandoverProject project,
             OrganizationMember member
     ){
-        return new ProjectParticipant(project, member, ParticipantRole.PREDECESSOR);
+        return new ProjectParticipant(project, member, ParticipantRole.PREDECESSOR, null);
     }
 
 }

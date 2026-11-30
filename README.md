@@ -106,7 +106,8 @@ PDF·PNG·JPEG·GIF를 파일당 최대 10 MiB까지 지원하며, 상세의 `do
 - 알림 워커는 미처리 이벤트를 읽어 새 질문은 활성 전임자에게, 새 답변은 질문 작성자에게 인앱 알림을 저장합니다.
   수신자와 이벤트의 조합으로 중복을 방지하고 알림 저장과 이벤트 처리 시각 기록을 함께 완료합니다.
 - `GET /api/notifications?page=0&size=20`은 로그인한 사용자의 최신 알림부터 `items`와 `hasNext`를 반환합니다.
-  알림의 `projectId`, `threadId`, `replyId`로 Q&A에 연결하고, `readAt`이 null이면 읽지 않은 알림입니다.
+- `GET /api/notifications/{notificationId}`는 본인 알림 상세를 조회하며 읽음 상태를 변경하지 않습니다.
+  목록과 상세에 `message`와 Q&A 연결용 `target`을 반환하고, `readAt`이 null이면 읽지 않은 알림입니다.
 - `PUT /api/notifications/{notificationId}/read`는 본인 알림을 읽음 처리하고 같은 요청을 반복해도 최초 `readAt`을 유지합니다.
 - 워커는 기본 5초 간격으로 실행합니다. `notification.worker.enabled=false`로 끄고 `notification.worker.poll-delay-ms`로 간격을 조정할 수 있습니다.
 - 문서 통합 테스트에서 실제 공개 섹션으로 질문을 등록하고 첨부를 조회·다운로드·삭제하는 흐름을 검증합니다.

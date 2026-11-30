@@ -28,6 +28,12 @@ class QaNotificationController {
         return ApiResponse.of(new QaNotification.Page(items, page, size, hasNext));
     }
 
+    @GetMapping("/{notificationId}")
+    ApiResponse<QaNotification> detail(@LoginUserId Long userId, @PathVariable Long notificationId) {
+        return ApiResponse.of(notifications.findByRecipientAndId(userId, notificationId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND)));
+    }
+
     @PutMapping("/{notificationId}/read")
     ApiResponse<QaNotification> markRead(@LoginUserId Long userId, @PathVariable Long notificationId) {
         return ApiResponse.of(notifications.markRead(userId, notificationId)

@@ -3,6 +3,8 @@ package com.afterme.backend.interview.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 
 import java.time.Instant;
 import java.util.List;
@@ -33,5 +35,14 @@ public final class InterviewDtos {
     }
 
     public record Confirmation(Long confirmationId, Long sessionId, int revisionCount, Instant confirmedAt) {
+    }
+
+    public record FollowUpRequest(@NotNull @Positive Long questionId,
+                                  @NotBlank @Size(max = 100) String idempotencyKey) {
+    }
+
+    /** @param followUpQuestionId 생성된 추가 질문. SUCCEEDED인데 null이면 "추가 질문 불필요" */
+    public record FollowUpJob(String jobId, String type, Long sessionId, Long questionId, String status,
+                              Long followUpQuestionId, String errorCode, Instant createdAt) {
     }
 }

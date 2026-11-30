@@ -39,4 +39,19 @@ public class InterviewQuestion {
         question.createdAt = now;
         return question;
     }
+
+    public static InterviewQuestion followUp(InterviewQuestion parent, Long sourceRevisionId, String content,
+                                             int sequence, Instant now) {
+        InterviewQuestion question = new InterviewQuestion();
+        question.sessionId = parent.sessionId;
+        question.type = Type.FOLLOW_UP;
+        question.topic = parent.topic;
+        question.content = content;
+        question.parentQuestionId = parent.id;
+        question.sourceAnswerRevisionId = sourceRevisionId;
+        question.sequence = sequence;
+        question.required = false;
+        question.createdAt = now;
+        return question;
+    }
 }

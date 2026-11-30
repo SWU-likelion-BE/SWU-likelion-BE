@@ -1,7 +1,7 @@
 package com.afterme.backend.handover.dto;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -13,7 +13,8 @@ public record CreateHandoverRequest (
         @NotBlank String title,
         @NotBlank String roleName,
         @NotNull LocalDate deadline,
-        @NotEmpty List<@NotBlank String> predecessorMemberIds,
+        @Schema(description = "추가 전임자의 조직 멤버 ID. 생략 가능하며 요청자는 자동으로 전임자로 등록됩니다.")
+        List<@NotBlank String> predecessorMemberIds,
         @Size(max = 255) String organizationName,
         @Size(max = 255) String affiliationName
 ){

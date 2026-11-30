@@ -135,9 +135,13 @@ class HandoverServiceIntegrationTest {
     }
 
     @Test
-    void rejectsNonAdmin() {
+    void registersActiveMemberAsPredecessorWhenPredecessorIdsAreOmitted() {
         jdbc.update("UPDATE organization_member SET organization_role = 'MEMBER' WHERE id = ?", memberId);
-        assertRejected(userId, request(1, List.of(memberId.toString())), ErrorCode.FORBIDDEN);
+        var response = service.create(userId, request(1, null));
+
+        assertThat(response.myRoles()).containsExactly(ParticipantRole.PREDECESSOR);
+        assertThat(response.participants()).singleElement()
+                .satisfies(participant -> assertThat(participant.memberId()).isEqualTo(memberId.toString()));
     }
 
     @Test

@@ -26,6 +26,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -40,31 +41,19 @@ public class HandoverService {
     public HandoverProjectResponse create(Long userId, CreateHandoverRequest request){
 
         Long organizationId;
-        List<Long> predecessorIds;
 
         try{
             organizationId = Long.valueOf(request.organizationId());
-            predecessorIds = request.predecessorMemberIds().stream()
-                    .map(Long::valueOf)
-                    .distinct()
-                    .toList();
         } catch (NumberFormatException e) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
-
-        List<OrganizationMember> predecessors = organizationMemberRepository
-                .findAllByOrganization_IdAndIdIn(organizationId, predecessorIds);
 
         Organization organization = organizationRepository.findById(organizationId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
         OrganizationMember organizationMember = organizationMemberRepository.findByOrganization_IdAndUser_Id(organizationId, userId)
+                .filter(OrganizationMember::isActive)
                 .orElseThrow(() -> new BusinessException(ErrorCode.FORBIDDEN));
-
-        //권한 검증
-        if(!organizationMember.isActiveAdmin()){
-            throw new BusinessException(ErrorCode.FORBIDDEN);
-        }
 
         //마감일 검증
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
@@ -75,6 +64,20 @@ public class HandoverService {
         }
 
         //전임자 검증
+        List<String> additionalMemberIds = request.predecessorMemberIds() == null
+                ? List.of()
+                : request.predecessorMemberIds();
+        List<Long> predecessorIds;
+        try {
+            predecessorIds = Stream.concat(Stream.of(organizationMember.getId()),
+                            additionalMemberIds.stream().map(Long::valueOf))
+                    .distinct()
+                    .toList();
+        } catch (NumberFormatException e) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+        List<OrganizationMember> predecessors = organizationMemberRepository
+                .findAllByOrganization_IdAndIdIn(organizationId, predecessorIds);
         if(predecessors.size() != predecessorIds.size() || predecessors.stream()
                 .anyMatch(predecessor -> !predecessor.isActive())){
             throw new BusinessException(ErrorCode.INVALID_INPUT);
@@ -107,9 +110,7 @@ public class HandoverService {
                                 ))
                         .toList();
 
-        List<ParticipantRole> myRoles = predecessorIds.contains(organizationMember.getId())
-                ? List.of(ParticipantRole.PREDECESSOR)
-                : List.of();
+        List<ParticipantRole> myRoles = List.of(ParticipantRole.PREDECESSOR);
 
         long dDay = ChronoUnit.DAYS.between(
                 today, handoverProject.getDeadLine()

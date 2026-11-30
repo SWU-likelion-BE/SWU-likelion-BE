@@ -5,6 +5,7 @@ import com.afterme.backend.global.exception.ErrorCode;
 import com.afterme.backend.handover.domain.ParticipantRole;
 import com.afterme.backend.handover.dto.CreateHandoverRequest;
 import com.afterme.backend.handover.dto.ExtendHandoverDeadlineRequest;
+import com.afterme.backend.handover.dto.HandoverSummaryResponse.QuizStatus;
 import com.afterme.backend.handover.repository.ProjectParticipantRepository;
 import com.afterme.backend.organization.domain.OrganizationRole;
 import com.afterme.backend.user.dto.UserOrganizationResponse;
@@ -102,20 +103,66 @@ class HandoverServiceIntegrationTest {
     @Test
     void listsAccessibleProjectsWithFiltersAndPageMetadata() {
         service.create(userId, request(1, List.of(memberId.toString())));
-        var latest = service.create(userId, request(2, List.of(memberId.toString())));
+        var latest = service.create(userId, new CreateHandoverRequest(organizationId.toString(), "Test handover",
+                "Test role", today.plusDays(2), List.of(memberId.toString()), "LINKER", "Publicity"));
 
         var response = service.findAll(userId, organizationId, "DRAFT", 0, 1);
 
         assertThat(response.totalElements()).isEqualTo(2);
         assertThat(response.totalPages()).isEqualTo(2);
         assertThat(response.items()).singleElement().satisfies(item -> {
-            assertThat(item.id()).isEqualTo(Long.valueOf(latest.id()));
+            assertThat(item.id()).isEqualTo(latest.id());
             assertThat(item.myRoles()).containsExactly("PREDECESSOR");
             assertThat(item.dDay()).isEqualTo(2);
+            assertThat(item.participants()).singleElement()
+                    .satisfies(participant -> assertThat(participant.memberId()).isEqualTo(memberId.toString()));
+            assertThat(item.resourceVersion()).isEqualTo(latest.resourceVersion());
+            assertThat(item.createdAt()).isNotNull();
+            assertThat(item.affiliationName()).isEqualTo("Publicity");
+            assertThat(item.minimumCompleteness()).isEqualTo(80);
+            assertThat(item.quizPassingScore()).isEqualTo(70);
+            assertThat(item.quizStatus()).isEqualTo(QuizStatus.NOT_TAKEN);
         });
         assertThat(service.findAll(userId, organizationId, "COMPLETED", 0, 20).items()).isEmpty();
         assertThat(service.findAll(userId, -1L, null, 0, 20).items()).isEmpty();
         assertThat(service.findAll(-1L, null, null, 0, 20).items()).isEmpty();
+    }
+
+    @Test
+    void listsConfiguredCriteriaAndOnlyTheViewersSubmittedQuizOutcomes() {
+        long projectId = Long.parseLong(service.create(userId, request(1, List.of())).id());
+        Long successor = jdbc.queryForObject("""
+                insert into app_user(email, password_hash, name, created_at, updated_at)
+                values (?, 'hash', 'Successor', current_timestamp, current_timestamp) returning id
+                """, Long.class, UUID.randomUUID() + "@example.test");
+        Long successorMember = jdbc.queryForObject("""
+                insert into organization_member(organization_id, user_id, organization_role, status)
+                values (?, ?, 'MEMBER', 'ACTIVE') returning id
+                """, Long.class, organizationId, successor);
+        jdbc.update("insert into project_participant(project_id, member_id, role) values (?, ?, 'SUCCESSOR')",
+                projectId, successorMember);
+        jdbc.update("insert into completion_criteria(project_id, minimum_completeness, quiz_passing_score) values (?, 90, 85)",
+                projectId);
+        Long quiz = jdbc.queryForObject("""
+                insert into quiz_set(project_id, version_id, passing_score) values (?, 1, 85) returning id
+                """, Long.class, projectId);
+        jdbc.update("""
+                insert into quiz_attempt(quiz_set_id, user_id, attempt_no, started_at, submitted_at, passing_score, passed)
+                values (?, ?, 1, current_timestamp, current_timestamp, 85, false)
+                """, quiz, successor);
+
+        var card = service.findAll(successor, null, null, 0, 20).items().get(0);
+        assertThat(card.participants()).hasSize(2);
+        assertThat(card.minimumCompleteness()).isEqualTo(90);
+        assertThat(card.quizPassingScore()).isEqualTo(85);
+        assertThat(card.quizStatus()).isEqualTo(QuizStatus.FAILED);
+
+        jdbc.update("""
+                insert into quiz_attempt(quiz_set_id, user_id, attempt_no, started_at, submitted_at, passing_score, passed)
+                values (?, ?, 2, current_timestamp, current_timestamp, 85, true)
+                """, quiz, successor);
+        assertThat(service.findAll(successor, null, null, 0, 20).items().get(0).quizStatus()).isEqualTo(QuizStatus.PASSED);
+        assertThat(service.findAll(userId, null, null, 0, 20).items().get(0).quizStatus()).isEqualTo(QuizStatus.NOT_TAKEN);
     }
 
     @Test

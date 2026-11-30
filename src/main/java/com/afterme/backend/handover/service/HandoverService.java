@@ -1,18 +1,22 @@
 package com.afterme.backend.handover.service;
 
+import com.afterme.backend.completion.domain.CompletionCriteria;
+import com.afterme.backend.completion.repository.CompletionCriteriaRepository;
 import com.afterme.backend.global.exception.BusinessException;
 import com.afterme.backend.global.exception.ErrorCode;
 import com.afterme.backend.handover.domain.HandoverProject;
 import com.afterme.backend.handover.domain.ParticipantRole;
 import com.afterme.backend.handover.domain.ProjectParticipant;
 import com.afterme.backend.handover.dto.*;
+import com.afterme.backend.handover.dto.HandoverSummaryResponse.QuizStatus;
 import com.afterme.backend.handover.repository.HandoverProjectRepository;
 import com.afterme.backend.handover.repository.ProjectParticipantRepository;
 import com.afterme.backend.organization.domain.Organization;
 import com.afterme.backend.organization.domain.OrganizationMember;
-import com.afterme.backend.handover.repository.ProjectParticipantRepository.ProjectRole;
 import com.afterme.backend.organization.repository.OrganizationMemberRepository;
 import com.afterme.backend.organization.repository.OrganizationRepository;
+import com.afterme.backend.quiz.repository.QuizAttemptRepository;
+import com.afterme.backend.quiz.repository.QuizAttemptRepository.ProjectQuizOutcome;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -25,6 +29,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -36,6 +41,8 @@ public class HandoverService {
     private final ProjectParticipantRepository projectParticipantRepository;
     private final OrganizationRepository organizationRepository;
     private final OrganizationMemberRepository organizationMemberRepository;
+    private final CompletionCriteriaRepository completionCriteriaRepository;
+    private final QuizAttemptRepository quizAttemptRepository;
 
     @Transactional
     public HandoverProjectResponse create(Long userId, CreateHandoverRequest request){
@@ -155,16 +162,27 @@ public class HandoverService {
                         userId, organizationId, status, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"))
                 );
 
-        // 현재 페이지에 있는 프로젝트의 내 역할을 한 번에 조회
         List<Long> projectIds = projects.getContent().stream().map(HandoverProject::getId).toList();
-        Map<Long, List<String>> rolesByProjectId = projectIds.isEmpty()
+        Map<Long, List<ProjectParticipant>> participantsByProjectId = projectIds.isEmpty()
                 ? Map.of()
-                : projectParticipantRepository.findRolesByProjectIdsAndUserId(projectIds, userId).stream()
-                        .collect(Collectors.groupingBy(ProjectRole::getProjectId,
-                                Collectors.mapping(role -> role.getRole().name(), Collectors.toList())));
+                : projectParticipantRepository.findParticipantsByProjectIds(projectIds).stream()
+                        .collect(Collectors.groupingBy(participant -> participant.getProject().getId()));
+        Map<Long, CompletionCriteria> criteriaByProjectId = projectIds.isEmpty()
+                ? Map.of()
+                : completionCriteriaRepository.findAllById(projectIds).stream()
+                        .collect(Collectors.toMap(CompletionCriteria::getProjectId, Function.identity()));
+        Map<Long, QuizStatus> quizStatusByProjectId = projectIds.isEmpty()
+                ? Map.of()
+                : quizAttemptRepository.findProjectOutcomes(userId, projectIds).stream()
+                        .collect(Collectors.toMap(ProjectQuizOutcome::getProjectId,
+                                outcome -> outcome.getPassed() == 1 ? QuizStatus.PASSED : QuizStatus.FAILED));
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
         List<HandoverSummaryResponse> items = projects.getContent().stream()
-                .map(project -> toSummary(project, rolesByProjectId.getOrDefault(project.getId(), List.of()), today))
+                .map(project -> toSummary(project,
+                        participantsByProjectId.getOrDefault(project.getId(), List.of()),
+                        criteriaByProjectId.get(project.getId()),
+                        quizStatusByProjectId.getOrDefault(project.getId(), QuizStatus.NOT_TAKEN),
+                        userId, today))
                 .toList();
 
         return new HandoverListResponse(
@@ -176,23 +194,32 @@ public class HandoverService {
         );
     }
 
-    private HandoverSummaryResponse toSummary(HandoverProject project, List<String> myRoles, LocalDate today) {
+    private HandoverSummaryResponse toSummary(HandoverProject project, List<ProjectParticipant> participants,
+                                              CompletionCriteria criteria, QuizStatus quizStatus,
+                                              Long userId, LocalDate today) {
         int dDay = Math.toIntExact(
                 ChronoUnit.DAYS.between(today, project.getDeadLine())
         );
         boolean overdue = dDay < 0;
 
         return new HandoverSummaryResponse(
-                project.getId(),
+                project.getId().toString(),
                 project.getOrganization().getId(),
                 project.getTitle(),
                 project.getRoleName(),
                 project.getStatus(),
-                myRoles,
+                myRoles(participants, userId).stream().map(ParticipantRole::name).toList(),
                 project.getDeadLine(),
                 dDay,
                 overdue,
-                project.getCompleteness()
+                project.getCompleteness(),
+                participantResponses(participants),
+                project.getResourceVersion(),
+                criteria == null ? CompletionCriteria.DEFAULT_MINIMUM_COMPLETENESS : criteria.getMinimumCompleteness(),
+                criteria == null ? CompletionCriteria.DEFAULT_QUIZ_PASSING_SCORE : criteria.getQuizPassingScore(),
+                quizStatus,
+                project.getCreatedAt(),
+                project.getAffiliationName()
         );
     }
 
@@ -203,18 +230,8 @@ public class HandoverService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
 
         List<ProjectParticipant> projectParticipants = projectParticipantRepository.findParticipantsByProjectId(projectId);
-        List<HandoverDetailResponse.ParticipantResponse> participants = projectParticipants.stream()
-                .map(participant -> new HandoverDetailResponse.ParticipantResponse(
-                        participant.getMember().getId().toString(),
-                        participant.getMember().getUser().getName(),
-                        participant.getRole()
-                ))
-                .toList();
-        List<ParticipantRole> myRoles = projectParticipants.stream()
-                .filter(participant -> participant.getMember().getUser().getId().equals(userId))
-                .map(ProjectParticipant::getRole)
-                .distinct()
-                .toList();
+        List<HandoverDetailResponse.ParticipantResponse> participants = participantResponses(projectParticipants);
+        List<ParticipantRole> myRoles = myRoles(projectParticipants, userId);
 
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
         long dDay = ChronoUnit.DAYS.between(today, project.getDeadLine());
@@ -237,6 +254,24 @@ public class HandoverService {
                 project.getOrganizationName(),
                 project.getAffiliationName()
         );
+    }
+
+    private List<HandoverDetailResponse.ParticipantResponse> participantResponses(List<ProjectParticipant> participants) {
+        return participants.stream()
+                .map(participant -> new HandoverDetailResponse.ParticipantResponse(
+                        participant.getMember().getId().toString(),
+                        participant.getMember().getUser().getName(),
+                        participant.getRole()
+                ))
+                .toList();
+    }
+
+    private List<ParticipantRole> myRoles(List<ProjectParticipant> participants, Long userId) {
+        return participants.stream()
+                .filter(participant -> participant.getMember().getUser().getId().equals(userId))
+                .map(ProjectParticipant::getRole)
+                .distinct()
+                .toList();
     }
 
     @Transactional

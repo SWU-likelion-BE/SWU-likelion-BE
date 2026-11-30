@@ -28,6 +28,9 @@ public class DocumentVersion {
     @Column(updatable = false)
     private Long createdBy;
 
+    @Column(updatable = false)
+    private Long baseVersionId;
+
     @Column(unique = true, updatable = false)
     private String generationJobId;
 
@@ -54,6 +57,23 @@ public class DocumentVersion {
     private List<DocumentSection> sections = new ArrayList<>();
 
     protected DocumentVersion() {
+    }
+
+    public DocumentVersion copyAsDraft(Long authorId, Instant now) {
+        DocumentVersion draft = new DocumentVersion();
+        draft.document = document;
+        draft.baseVersionId = id;
+        draft.createdBy = authorId;
+        draft.status = Status.DRAFT;
+        draft.title = title;
+        draft.createdAt = now;
+        draft.updatedAt = now;
+
+        for (DocumentSection section : sections) {
+            draft.addSection(section.getType(), section.getTitle(), section.getContent(), section.getPosition())
+                    .replaceSources(List.copyOf(section.getSourceAnswerRevisionIds()));
+        }
+        return draft;
     }
 
     public List<DocumentSection> getSections() {

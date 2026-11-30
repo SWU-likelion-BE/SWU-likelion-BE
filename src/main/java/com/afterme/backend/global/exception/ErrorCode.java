@@ -3,6 +3,10 @@ package com.afterme.backend.global.exception;
 import org.springframework.http.HttpStatus;
 
 public enum ErrorCode {
+    QUIZ_RETRY_WAIT(HttpStatus.CONFLICT, "QUIZ_RETRY_WAIT", "재응시 대기시간이 남아 있습니다."),
+    QUIZ_ATTEMPTS_EXHAUSTED(HttpStatus.CONFLICT, "QUIZ_ATTEMPTS_EXHAUSTED", "최대 3회 응시를 모두 사용했습니다."),
+    QUIZ_GENERATION_PENDING(HttpStatus.CONFLICT, "QUIZ_GENERATION_PENDING", "재시험 문항을 생성하고 있습니다."),
+    QUIZ_GENERATION_FAILED(HttpStatus.CONFLICT, "QUIZ_GENERATION_FAILED", "문항 생성에 실패했습니다. 생성 작업을 재시도해주세요."),
     INVALID_INPUT(
             HttpStatus.BAD_REQUEST,
             "INVALID_INPUT",

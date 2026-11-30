@@ -2,7 +2,6 @@ package com.afterme.backend.qa.dto;
 
 import com.afterme.backend.handover.domain.ParticipantRole;
 import com.afterme.backend.qa.domain.QaStatus;
-import com.afterme.backend.handover.domain.ParticipantRole;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.*;

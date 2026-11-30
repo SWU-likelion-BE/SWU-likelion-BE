@@ -1,5 +1,6 @@
 package com.afterme.backend.qa.controller;
 
+import org.springframework.http.HttpStatus;
 import com.afterme.backend.global.response.ApiResponse;
 import com.afterme.backend.global.security.LoginUserId;
 import com.afterme.backend.qa.domain.QaStatus;
@@ -19,6 +20,7 @@ public class QaController {
     private final QaService service;
 
     @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<ApiResponse<Question>> create(@LoginUserId Long userId, @PathVariable Long projectId,
                                                        @Valid @RequestBody CreateQuestion request) {
         return ResponseEntity.status(201).body(ApiResponse.of(service.create(userId, projectId, request)));
@@ -49,6 +51,7 @@ public class QaController {
     }
 
     @PostMapping("/{threadId}/replies")
+    @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<ApiResponse<Reply>> reply(@LoginUserId Long userId, @PathVariable Long projectId,
                                                   @PathVariable Long threadId, @Valid @RequestBody CreateReply request) {
         return ResponseEntity.status(201).body(ApiResponse.of(service.reply(userId, projectId, threadId, request)));

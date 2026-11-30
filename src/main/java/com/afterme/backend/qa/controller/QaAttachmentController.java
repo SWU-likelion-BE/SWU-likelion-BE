@@ -1,5 +1,6 @@
 package com.afterme.backend.qa.controller;
 
+import org.springframework.http.HttpStatus;
 import com.afterme.backend.global.response.ApiResponse;
 import com.afterme.backend.global.security.LoginUserId;
 import com.afterme.backend.qa.dto.QaDtos.Attachment;
@@ -19,6 +20,7 @@ public class QaAttachmentController {
     private final QaAttachmentService service;
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<ApiResponse<Attachment>> upload(
             @LoginUserId Long userId, @PathVariable Long projectId, @PathVariable Long threadId,
             @RequestPart("file") MultipartFile file) throws IOException {

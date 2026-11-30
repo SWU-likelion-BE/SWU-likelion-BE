@@ -6,6 +6,9 @@ import com.afterme.backend.handover.domain.ParticipantRole;
 import com.afterme.backend.handover.dto.CreateHandoverRequest;
 import com.afterme.backend.handover.dto.ExtendHandoverDeadlineRequest;
 import com.afterme.backend.handover.repository.ProjectParticipantRepository;
+import com.afterme.backend.organization.domain.OrganizationRole;
+import com.afterme.backend.user.dto.UserOrganizationResponse;
+import com.afterme.backend.user.service.UserService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +37,7 @@ import static org.mockito.Mockito.doThrow;
 @Transactional
 class HandoverServiceIntegrationTest {
     @Autowired HandoverService service;
+    @Autowired UserService users;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManager entityManager;
     @Autowired PlatformTransactionManager transactionManager;
@@ -58,6 +62,14 @@ class HandoverServiceIntegrationTest {
                 INSERT INTO organization_member (organization_id, user_id, organization_role, status)
                 VALUES (?, ?, 'ADMIN', 'ACTIVE') RETURNING id
                 """, Long.class, organizationId, userId);
+    }
+
+    @Test
+    void listsOnlyTheRequestingUsersOrganizationMemberships() {
+        assertThat(users.listOrganizations(userId))
+                .containsExactly(new UserOrganizationResponse(organizationId.toString(), memberId.toString(),
+                        OrganizationRole.ADMIN));
+        assertThat(users.listOrganizations(-1L)).isEmpty();
     }
 
     @ParameterizedTest

@@ -1,5 +1,6 @@
 package com.afterme.backend.handovertask.controller;
 
+import org.springframework.web.bind.annotation.ResponseStatus;
 import com.afterme.backend.global.response.ApiResponse;
 import com.afterme.backend.global.security.LoginUserId;
 import com.afterme.backend.handovertask.domain.HandoverTaskAttachment;
@@ -32,6 +33,7 @@ public class HandoverTaskAttachmentController {
     private final HandoverTaskAttachmentService service;
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<ApiResponse<HandoverTaskAttachmentResponse>> upload(
             @LoginUserId Long userId, @PathVariable Long projectId, @PathVariable Long taskId,
             @RequestPart("file") MultipartFile file) throws IOException {
@@ -46,6 +48,7 @@ public class HandoverTaskAttachmentController {
     }
 
     @DeleteMapping("/{attachmentId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     public ResponseEntity<Void> delete(@LoginUserId Long userId, @PathVariable Long projectId,
                                        @PathVariable Long taskId, @PathVariable Long attachmentId) {
         service.delete(userId, projectId, taskId, attachmentId);

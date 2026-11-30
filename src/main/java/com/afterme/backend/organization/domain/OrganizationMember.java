@@ -50,6 +50,8 @@ public class OrganizationMember {
     }
 
     public Long getId(){ return id; }
+    public Organization getOrganization(){ return organization; }
+    public OrganizationRole getRole(){ return role; }
     public User getUser(){ return user;}
 
 }

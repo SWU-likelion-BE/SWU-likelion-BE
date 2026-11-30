@@ -1,5 +1,6 @@
 package com.afterme.backend.interview.controller;
 
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import com.afterme.backend.global.response.ApiResponse;
 import com.afterme.backend.global.security.LoginUserId;
 import com.afterme.backend.interview.dto.InterviewDtos.*;
@@ -22,6 +23,12 @@ public class InterviewController {
     private final FollowUpJobService followUps;
 
     @PostMapping("/tasks/{taskId}/interviews")
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+                    description = "Existing session", useReturnTypeSchema = true),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201",
+                    description = "Session created", useReturnTypeSchema = true)
+    })
     public ResponseEntity<ApiResponse<SessionDetail>> start(@LoginUserId Long userId, @PathVariable Long projectId,
                                                             @PathVariable Long taskId) {
         var started = service.start(userId, projectId, taskId);
@@ -49,12 +56,14 @@ public class InterviewController {
     }
 
     @PostMapping("/interviews/{sessionId}/confirmations")
+    @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<ApiResponse<Confirmation>> confirm(@LoginUserId Long userId, @PathVariable Long projectId,
                                                              @PathVariable Long sessionId) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(service.confirm(userId, projectId, sessionId)));
     }
 
     @PostMapping("/interviews/{sessionId}/follow-up-jobs")
+    @ResponseStatus(HttpStatus.ACCEPTED)
     public ResponseEntity<ApiResponse<FollowUpJob>> requestFollowUp(@LoginUserId Long userId, @PathVariable Long projectId,
                                                                     @PathVariable Long sessionId,
                                                                     @Valid @RequestBody FollowUpRequest request) {

@@ -26,6 +26,7 @@ public class HandoverTaskController {
 
     //업무 생성
     @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<ApiResponse<HandoverTaskResponse>> handoverTask (
             @LoginUserId Long userId,
             @PathVariable Long projectId,

@@ -20,6 +20,7 @@ public class HandoverController {
     private final HandoverInvitationService invitationService;
 
     @PostMapping("/{projectId}/invitations")
+    @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<ApiResponse<HandoverInvitationResponse>> createInvitation(
             @LoginUserId Long userId,
             @PathVariable("projectId") Long projectId,
@@ -31,6 +32,7 @@ public class HandoverController {
 
     //인수인계 생성
     @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<ApiResponse<HandoverProjectResponse>> handover (
             @LoginUserId Long userId,
             @Valid @RequestBody CreateHandoverRequest request

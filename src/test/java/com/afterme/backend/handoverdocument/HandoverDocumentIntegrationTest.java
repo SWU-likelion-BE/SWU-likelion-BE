@@ -2,6 +2,8 @@ package com.afterme.backend.handoverdocument;
 
 import com.afterme.backend.global.exception.BusinessException;
 import com.afterme.backend.global.exception.ErrorCode;
+import com.afterme.backend.handoverdocument.domain.DocumentVersion;
+import com.afterme.backend.handoverdocument.dto.DocumentVersionHistoryItem;
 import com.afterme.backend.handoverdocument.dto.DraftResponse;
 import com.afterme.backend.handoverdocument.dto.PatchDraftRequest;
 import com.afterme.backend.handoverdocument.dto.DraftSectionInput;
@@ -64,6 +66,34 @@ class HandoverDocumentIntegrationTest {
                 insert into interview_confirmation(session_id, confirmed_by, confirmed_at)
                 values (?, ?, current_timestamp) returning id
                 """, session, predecessor);
+    }
+
+    @Test
+    void listsNewestVersionsWithoutRenumberingOrExposingDraftsToSuccessors() {
+        Long first = generate("document-" + UUID.randomUUID());
+        Long second = generate("document-" + UUID.randomUUID());
+        Long third = generate("document-" + UUID.randomUUID());
+        Long documentId = documents.getDraft(predecessor, project, task, first).documentId();
+        assertError(() -> documents.listVersions(successor, project, documentId), ErrorCode.RESOURCE_NOT_FOUND);
+        jdbc.update("""
+                update handover_document_version set status = 'PUBLISHED', published_at = current_timestamp
+                where id in (?, ?)
+                """, first, third);
+        entityManager.clear();
+
+        assertThat(documents.listVersions(predecessor, project, documentId))
+                .extracting(DocumentVersionHistoryItem::versionId)
+                .containsExactly(third, second, first);
+        var successorHistory = documents.listVersions(successor, project, documentId);
+        assertThat(successorHistory).extracting(DocumentVersionHistoryItem::versionId).containsExactly(third, first);
+        assertThat(successorHistory).extracting(DocumentVersionHistoryItem::versionNo).containsExactly(3L, 1L);
+        assertThat(successorHistory).allSatisfy(version -> {
+            assertThat(version.status()).isEqualTo(DocumentVersion.Status.PUBLISHED);
+            assertThat(version.authorName()).isEqualTo("Document test user");
+            assertThat(version.createdAt()).isNotNull();
+            assertThat(version.publishedAt()).isNotNull();
+        });
+        assertError(() -> documents.listVersions(user(), project, documentId), ErrorCode.RESOURCE_NOT_FOUND);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.afterme.backend.documentgeneration.controller;
 
+import org.springframework.http.HttpStatus;
 import com.afterme.backend.documentgeneration.dto.DocumentGenerationDtos.GenerationJob;
 import com.afterme.backend.documentgeneration.dto.DocumentGenerationDtos.GenerationRequest;
 import com.afterme.backend.documentgeneration.service.DocumentGenerationService;
@@ -18,6 +19,7 @@ public class DocumentGenerationController {
     private final DocumentGenerationService generations;
 
     @PostMapping("/tasks/{taskId}/document-generation-jobs")
+    @ResponseStatus(HttpStatus.ACCEPTED)
     public ResponseEntity<ApiResponse<GenerationJob>> request(@LoginUserId Long userId, @PathVariable Long projectId,
                                                               @PathVariable Long taskId,
                                                               @Valid @RequestBody GenerationRequest request) {

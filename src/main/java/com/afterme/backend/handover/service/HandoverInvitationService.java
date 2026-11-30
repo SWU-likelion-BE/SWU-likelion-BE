@@ -86,7 +86,7 @@ public class HandoverInvitationService {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
-        participants.save(ProjectParticipant.successor(project, member));
+        participants.save(ProjectParticipant.successor(project, member, invitation.getInviteRole()));
         invitation.markUsed(Instant.now());
         return new JoinHandoverResponse(project.getId().toString());
     }

@@ -232,6 +232,8 @@ public class HandoverService {
         List<ProjectParticipant> projectParticipants = projectParticipantRepository.findParticipantsByProjectId(projectId);
         List<HandoverDetailResponse.ParticipantResponse> participants = participantResponses(projectParticipants);
         List<ParticipantRole> myRoles = myRoles(projectParticipants, userId);
+        CompletionCriteria criteria = completionCriteriaRepository.findById(projectId)
+                .orElseGet(() -> CompletionCriteria.defaults(projectId));
 
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
         long dDay = ChronoUnit.DAYS.between(today, project.getDeadLine());
@@ -252,7 +254,9 @@ public class HandoverService {
                 project.getCreatedAt(),
                 project.getCompletedAt(),
                 project.getOrganizationName(),
-                project.getAffiliationName()
+                project.getAffiliationName(),
+                criteria.getMinimumCompleteness(),
+                criteria.getQuizPassingScore()
         );
     }
 
@@ -261,7 +265,8 @@ public class HandoverService {
                 .map(participant -> new HandoverDetailResponse.ParticipantResponse(
                         participant.getMember().getId().toString(),
                         participant.getMember().getUser().getName(),
-                        participant.getRole()
+                        participant.getRole(),
+                        participant.getRoleName()
                 ))
                 .toList();
     }

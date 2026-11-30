@@ -2,8 +2,10 @@ package com.afterme.backend.handover.service;
 
 import com.afterme.backend.global.exception.BusinessException;
 import com.afterme.backend.global.exception.ErrorCode;
+import com.afterme.backend.handover.domain.ParticipantRole;
 import com.afterme.backend.handover.dto.CreateHandoverInvitationRequest;
 import com.afterme.backend.handover.dto.CreateHandoverRequest;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,6 +28,7 @@ class HandoverInvitationServiceIntegrationTest {
     @Autowired HandoverInvitationService invitations;
     @Autowired HandoverService handovers;
     @Autowired JdbcTemplate jdbc;
+    @Autowired EntityManager entityManager;
 
     private Long predecessorId;
     private Long successorId;
@@ -62,7 +65,21 @@ class HandoverInvitationServiceIntegrationTest {
                 Long.class, organizationId, successorId)).isZero();
 
         assertThat(invitations.join(successorId, code).projectId()).isEqualTo(projectId.toString());
-        assertThat(handovers.findDetail(successorId, projectId)).isNotNull();
+        entityManager.flush();
+        entityManager.clear();
+        var detail = handovers.findDetail(successorId, projectId);
+        assertThat(detail.participants()).anySatisfy(participant -> {
+            assertThat(participant.role()).isEqualTo(ParticipantRole.SUCCESSOR);
+            assertThat(participant.roleName()).isEqualTo(request.roleName());
+        });
+        assertThat(detail.minimumCompleteness()).isEqualTo(80);
+        assertThat(detail.quizPassingScore()).isEqualTo(70);
+
+        jdbc.update("INSERT INTO completion_criteria (project_id, minimum_completeness, quiz_passing_score) VALUES (?, 90, 85)",
+                projectId);
+        var configuredDetail = handovers.findDetail(successorId, projectId);
+        assertThat(configuredDetail.minimumCompleteness()).isEqualTo(90);
+        assertThat(configuredDetail.quizPassingScore()).isEqualTo(85);
         assertError(() -> invitations.join(successorId, code), ErrorCode.CONFLICT);
     }
 

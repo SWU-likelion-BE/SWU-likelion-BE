@@ -22,11 +22,14 @@ public record HandoverDetailResponse(
         OffsetDateTime createdAt,
         OffsetDateTime completedAt,
         String organizationName,
-        String affiliationName
+        String affiliationName,
+        int minimumCompleteness,
+        int quizPassingScore
 ) {
     public record ParticipantResponse(
             String memberId,
             String name,
-            ParticipantRole role
+            ParticipantRole role,
+            String roleName
     ){}
 }

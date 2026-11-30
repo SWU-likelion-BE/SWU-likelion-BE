@@ -8,12 +8,13 @@ import com.afterme.backend.quiz.domain.QuizQuestion.Category;
 
 public final class QuizDtos {
     private QuizDtos() {}
-    public record QuizSummary(Long quizSetId, Long versionId, int passingScore, int questionCount) {}
+    public record QuizSummary(Long quizSetId, Long versionId, int passingScore, int questionCount,
+                              List<AttemptSummary> attempts, int maxAttempts) {}
     public record QuizPage(List<QuizSummary> items, int page, int size, long totalElements, int totalPages) {}
     public record AttemptStarted(Long attemptId, int attemptNo, int passingScore, Instant startedAt,
                                  String generationJobId, String status) {}
     public record AttemptSummary(Long attemptId, int attemptNo, int correctCount, int totalCount,
-                                 boolean passed, Instant submittedAt) {}
+                                 boolean passed, Instant submittedAt, Instant nextAllowedAt) {}
     public record AttemptHistory(List<AttemptSummary> attempts, Instant nextAllowedAt, int remainingAttempts,
                                  AttemptStarted ongoingAttempt) {}
     public record Question(Long questionId, String type, String stem, List<String> options, String topic, Category category) {}

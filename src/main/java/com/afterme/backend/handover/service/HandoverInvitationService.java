@@ -60,7 +60,7 @@ public class HandoverInvitationService {
         HandoverProject project = invitation.getProject();
         return new HandoverInvitationPreviewResponse(
                 project.getOrganization().getId().toString(), project.getId().toString(),
-                project.getTitle(), invitation.getInviteRole()
+                project.getTitle(), invitation.getInviteRole(), project.getOrganizationName()
         );
     }
 

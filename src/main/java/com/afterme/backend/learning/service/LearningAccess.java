@@ -18,6 +18,19 @@ public class LearningAccess {
         return projects.findAccessibleById(projectId, userId).orElseThrow(() -> error(ErrorCode.RESOURCE_NOT_FOUND));
     }
 
+    public boolean canReadUnpublished(Long userId, Long projectId) {
+        var project = project(userId, projectId);
+        var roles = participants.findParticipantsByProjectId(projectId).stream()
+                .filter(p -> p.getMember().isActive() && p.getMember().getUser().getId().equals(userId))
+                .map(ProjectParticipant::getRole)
+                .toList();
+        if (roles.contains(ParticipantRole.PREDECESSOR)) return true;
+        boolean admin = members.findByOrganization_IdAndUser_Id(project.getOrganization().getId(), userId)
+                .map(member -> member.isActiveAdmin()).orElse(false);
+        if (!admin && roles.isEmpty()) throw error(ErrorCode.RESOURCE_NOT_FOUND);
+        return admin;
+    }
+
     public void role(Long userId, Long projectId, ParticipantRole role) {
         project(userId, projectId);
         if (participants.findParticipantsByProjectId(projectId).stream().noneMatch(p -> p.getRole() == role

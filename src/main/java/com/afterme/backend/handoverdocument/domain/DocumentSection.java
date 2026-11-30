@@ -36,6 +36,16 @@ public class DocumentSection {
     @Column(name = "answer_revision_id", nullable = false)
     private Set<Long> sourceAnswerRevisionIds = new HashSet<>();
 
+    @ElementCollection
+    @CollectionTable(name = "handover_document_section_attachment", joinColumns = @JoinColumn(name = "section_id"))
+    @Column(name = "attachment_id", nullable = false)
+    private Set<Long> attachmentIds = new HashSet<>();
+
+    public void replaceAttachments(Set<Long> ids) {
+        attachmentIds.clear();
+        attachmentIds.addAll(ids);
+    }
+
     public void replaceSources(List<Long> sourceIds) {
         sourceAnswerRevisionIds.clear();
         sourceAnswerRevisionIds.addAll(sourceIds);

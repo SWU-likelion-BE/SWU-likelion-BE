@@ -87,10 +87,13 @@ PDF·PNG·JPEG·GIF를 파일당 최대 10 MiB까지 지원하며, 상세의 `do
   초안의 `revision`을 `expectedVersion`으로 보내 문서를 공개할 수 있습니다.
 - Q&A는 요청 프로젝트에 속한 공개 섹션만 허용하며, 초안이나 다른 프로젝트의 섹션은 404로 처리합니다.
   기존 질문은 새 버전 공개 이후에도 등록 당시의 공개 섹션을 참조합니다.
-- 질문·답변 저장과 같은 트랜잭션에서 `qa_outbox_event`에 `QUESTION_CREATED` / `ANSWER_CREATED` 이벤트를 저장합니다.
-  이벤트에는 고유 `dedupe_key`가 있습니다. **알림 발송 워커·알림센터 연결은 미구현**입니다.
-- 알림 담당 모듈은 미처리 이벤트를 소비하고, 질문 등록은 전임자에게, 답변 등록은 질문 작성자에게 전달해야 합니다.
-  알림 저장 시 `dedupe_key`로 중복을 막고 `processed_at`을 기록하는 처리가 필요합니다.
+- 질문·답변 등록 시 같은 트랜잭션에서 `qa_outbox_event`에 `QUESTION_CREATED` / `ANSWER_CREATED` 이벤트를 저장합니다.
+- 알림 워커는 미처리 이벤트를 읽어 새 질문은 활성 전임자에게, 새 답변은 질문 작성자에게 인앱 알림을 저장합니다.
+  수신자와 이벤트의 조합으로 중복을 방지하고 알림 저장과 이벤트 처리 시각 기록을 함께 완료합니다.
+- `GET /api/notifications?page=0&size=20`은 로그인한 사용자의 최신 알림부터 `items`와 `hasNext`를 반환합니다.
+  알림의 `projectId`, `threadId`, `replyId`로 Q&A에 연결하고, `readAt`이 null이면 읽지 않은 알림입니다.
+- `PUT /api/notifications/{notificationId}/read`는 본인 알림을 읽음 처리하고 같은 요청을 반복해도 최초 `readAt`을 유지합니다.
+- 워커는 기본 5초 간격으로 실행합니다. `notification.worker.enabled=false`로 끄고 `notification.worker.poll-delay-ms`로 간격을 조정할 수 있습니다.
 - 문서 통합 테스트에서 실제 공개 섹션으로 질문을 등록하고 첨부를 조회·다운로드·삭제하는 흐름을 검증합니다.
 
 2026-11-25 검증: 격리된 PostgreSQL 15에서 V7 적용과 JPA 스키마 검증을 완료하고 전체 71개 테스트가 통과했습니다.

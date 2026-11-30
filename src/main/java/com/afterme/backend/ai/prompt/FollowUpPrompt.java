@@ -12,7 +12,7 @@ import java.util.List;
  */
 public final class FollowUpPrompt {
 
-    public static final String VERSION = "followup-v2";
+    public static final String VERSION = "followup-v3";
     public static final String SCHEMA_NAME = "interview_follow_up";
     private static final int MAX_QUESTION_LENGTH = 500;
     private static final JsonMapper JSON = JsonMapper.shared();
@@ -64,7 +64,11 @@ public final class FollowUpPrompt {
     }
 
     public static String user(Input input) {
-        return "다음 인터뷰 답변을 보고 추가 질문이 필요한지 판단해라.\n" + JSON.writeValueAsString(input);
+        var masked = new Input(input.topic(), input.question(), SensitiveText.mask(input.answer()),
+                input.previous().stream()
+                        .map(e -> new Exchange(e.question(), SensitiveText.mask(e.answer())))
+                        .toList());
+        return "다음 인터뷰 답변을 보고 추가 질문이 필요한지 판단해라.\n" + JSON.writeValueAsString(masked);
     }
 
     /** 응답을 판단 결과로 변환한다. 필요하다고 했는데 질문이 비었거나 너무 길면 AI_OUTPUT_INVALID. */

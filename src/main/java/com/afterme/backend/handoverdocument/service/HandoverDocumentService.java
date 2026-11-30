@@ -2,12 +2,20 @@ package com.afterme.backend.handoverdocument.service;
 
 import com.afterme.backend.global.exception.BusinessException;
 import com.afterme.backend.global.exception.ErrorCode;
+import com.afterme.backend.handover.repository.ProjectParticipantRepository;
+import com.afterme.backend.organization.domain.OrganizationMember;
+import com.afterme.backend.organization.repository.OrganizationMemberRepository;
+import com.afterme.backend.handoverdocument.dto.DocumentListResponse;
+import com.afterme.backend.handoverdocument.dto.DocumentReadResponse;
+import com.afterme.backend.handoverdocument.repository.DocumentReadRepository;
 import com.afterme.backend.handoverdocument.domain.DocumentSection;
+import com.afterme.backend.handoverdocument.dto.DocumentVersionResponse;
+import com.afterme.backend.handoverdocument.dto.PatchDraftRequest;
+import com.afterme.backend.interview.domain.InterviewConfirmation;
 import com.afterme.backend.handoverdocument.domain.DocumentVersion;
 import com.afterme.backend.handoverdocument.domain.HandoverDocument;
 import com.afterme.backend.handoverdocument.dto.DraftResponse;
 import com.afterme.backend.handoverdocument.dto.DraftSectionInput;
-import com.afterme.backend.handoverdocument.dto.UpdateDraftRequest;
 import com.afterme.backend.handoverdocument.dto.PublicationResponse;
 import com.afterme.backend.handoverdocument.repository.DocumentVersionRepository;
 import com.afterme.backend.handoverdocument.repository.HandoverDocumentRepository;
@@ -19,6 +27,7 @@ import com.afterme.backend.learning.service.LearningAccess;
 import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -30,9 +39,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static com.afterme.backend.global.exception.ErrorCode.*;
 import static com.afterme.backend.handover.domain.ParticipantRole.PREDECESSOR;
+import static com.afterme.backend.handover.domain.ParticipantRole.SUCCESSOR;
 
 @Service
 @RequiredArgsConstructor
@@ -45,46 +56,91 @@ public class HandoverDocumentService {
     private final LearningAccess access;
     private final Validator validator;
     private final Clock clock;
+    private final ProjectParticipantRepository participants;
+    private final OrganizationMemberRepository members;
+    private final DocumentReadRepository reads;
 
     @Transactional
     public Long createDraftFromGeneration(Long taskId, Long confirmationId, List<DraftSectionInput> sections,
-                                          String generationJobId) {
-        if (taskId == null || confirmationId == null || generationJobId == null
+                                          String generationJobId, Long requestedBy) {
+        if (taskId == null || confirmationId == null || requestedBy == null || generationJobId == null
                 || generationJobId.isBlank() || generationJobId.length() > 255) {
             throw error(INVALID_INPUT);
         }
 
         HandoverTask task = tasks.findById(taskId).orElseThrow(() -> error(RESOURCE_NOT_FOUND));
+        access.role(requestedBy, task.getProjectId(), PREDECESSOR);
         var project = access.lock(task.getProjectId());
         var existing = versions.findByGenerationJobId(generationJobId);
         if (existing.isPresent()) {
-            return requireSameGeneration(existing.get(), taskId, confirmationId);
+            return requireSameGeneration(existing.get(), taskId, confirmationId, requestedBy);
         }
 
         access.mutable(project);
-        confirmations.findById(confirmationId)
-                .flatMap(confirmation -> sessions.findById(confirmation.getSessionId()))
-                .filter(session -> taskId.equals(session.getTaskId()))
-                .orElseThrow(() -> error(RESOURCE_NOT_FOUND));
+        Set<Long> allowedSources = requireConfirmation(taskId, confirmationId).getRevisionIds();
         if (sections == null || sections.isEmpty() || sections.stream()
                 .anyMatch(section -> section == null || !validator.validate(section).isEmpty())) {
             throw error(INVALID_INPUT);
         }
 
+        sections.forEach(section -> validateSources(allowedSources, section.sourceAnswerRevisionIds()));
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         HandoverDocument document = documents.findByTaskId(taskId)
                 .orElseGet(() -> documents.save(new HandoverDocument(taskId, now)));
-        int inserted = versions.insertDraft(document.getId(), confirmationId, generationJobId, task.getTitle(), now);
+        int inserted = versions.insertDraft(document.getId(), confirmationId, generationJobId, requestedBy, task.getTitle(), now);
         DocumentVersion version = versions.findByGenerationJobId(generationJobId).orElseThrow();
         if (inserted == 0) {
-            return requireSameGeneration(version, taskId, confirmationId);
+            return requireSameGeneration(version, taskId, confirmationId, requestedBy);
         }
 
         for (int position = 0; position < sections.size(); position++) {
             DraftSectionInput section = sections.get(position);
-            version.addSection(section.type(), section.title(), section.content(), position);
+            version.addSection(section.type(), section.title(), section.content(), position)
+                    .replaceSources(section.sourceAnswerRevisionIds());
         }
         return version.getId();
+    }
+
+    @Transactional(readOnly = true)
+    public DocumentListResponse list(Long userId, Long projectId, int page, int size) {
+        boolean canReadDraft = canReadDraft(userId, projectId);
+        if (page < 0 || size < 1 || size > 100) throw error(INVALID_INPUT);
+        var result = documents.findVisible(projectId, canReadDraft, PageRequest.of(page, size));
+        return new DocumentListResponse(result.map(document -> new DocumentListResponse.Item(
+                document.getId(), document.getTaskId(), document.getPublishedVersionId(), document.getTitle()))
+                .getContent(), page, size, result.getTotalElements(), result.getTotalPages());
+    }
+
+    @Transactional(readOnly = true)
+    public DocumentVersionResponse getVersion(Long userId, Long projectId, Long documentId, Long versionId) {
+        boolean canReadDraft = canReadDraft(userId, projectId);
+        DocumentVersion version = requireDocumentVersion(projectId, documentId, versionId);
+        if (version.getStatus() != DocumentVersion.Status.PUBLISHED && !canReadDraft) {
+            throw error(RESOURCE_NOT_FOUND);
+        }
+        return toVersionResponse(version);
+    }
+
+    @Transactional
+    public DocumentReadResponse recordRead(Long userId, Long projectId, Long documentId, Long versionId) {
+        access.role(userId, projectId, SUCCESSOR);
+        access.lock(projectId);
+        DocumentVersion version = requireDocumentVersion(projectId, documentId, versionId);
+        if (version.getStatus() != DocumentVersion.Status.PUBLISHED) throw error(RESOURCE_NOT_FOUND);
+        return reads.record(versionId, userId, clock.instant().truncatedTo(ChronoUnit.MICROS));
+    }
+
+    private boolean canReadDraft(Long userId, Long projectId) {
+        var project = access.project(userId, projectId);
+        var roles = participants.findParticipantsByProjectId(projectId).stream()
+                .filter(p -> p.getMember().isActive() && p.getMember().getUser().getId().equals(userId))
+                .map(p -> p.getRole())
+                .toList();
+        if (roles.contains(PREDECESSOR)) return true;
+        boolean admin = members.findByOrganization_IdAndUser_Id(project.getOrganization().getId(), userId)
+                .map(OrganizationMember::isActiveAdmin).orElse(false);
+        if (!admin && roles.isEmpty()) throw error(RESOURCE_NOT_FOUND);
+        return admin;
     }
 
     @Transactional(readOnly = true)
@@ -94,42 +150,113 @@ public class HandoverDocumentService {
     }
 
     @Transactional
-    public DraftResponse updateDraft(Long userId, Long projectId, Long taskId, Long versionId,
-                                     UpdateDraftRequest request) {
+    public DocumentVersionResponse createRevisionDraft(Long userId, Long projectId, Long documentId,
+                                                        Long baseVersionId) {
         access.role(userId, projectId, PREDECESSOR);
         access.mutable(access.lock(projectId));
-
-        DocumentVersion version = requireDraft(projectId, taskId, versionId);
-        if (version.getRevision() != request.revision()) {
+        DocumentVersion base = requireDocumentVersion(projectId, documentId, baseVersionId);
+        if (base.getStatus() != DocumentVersion.Status.PUBLISHED) {
             throw error(CONFLICT);
         }
 
-        Map<Long, DocumentSection> existing = new HashMap<>();
-        version.getSections().forEach(section -> existing.put(section.getId(), section));
-        Set<Long> seen = new HashSet<>();
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        return toVersionResponse(versions.saveAndFlush(base.copyAsDraft(userId, now)));
+    }
 
-        for (int position = 0; position < request.sections().size(); position++) {
-            UpdateDraftRequest.Section section = request.sections().get(position);
-            if (section.sectionId() == null) {
-                version.addSection(section.type(), section.title(), section.content(), position);
-                continue;
-            }
-
-            if (!seen.add(section.sectionId())) {
-                throw error(INVALID_INPUT);
-            }
-            DocumentSection current = existing.remove(section.sectionId());
-            if (current == null) {
-                throw error(RESOURCE_NOT_FOUND);
-            }
-            current.update(section.type(), section.title(), section.content(), position);
+    @Transactional
+    public DocumentVersionResponse patchDraft(Long userId, Long projectId, Long documentId, Long versionId,
+                                               PatchDraftRequest request) {
+        access.role(userId, projectId, PREDECESSOR);
+        access.mutable(access.lock(projectId));
+        DocumentVersion version = requireDocumentVersion(projectId, documentId, versionId);
+        if (version.getStatus() != DocumentVersion.Status.DRAFT || version.getRevision() != request.expectedVersion()) {
+            throw error(CONFLICT);
         }
 
-        // Entries left in the map were omitted by the replacement request.
-        version.removeSections(existing.values());
-        version.recordEdit(request.title(), clock.instant().truncatedTo(ChronoUnit.MICROS));
+        Set<Long> allowedSources = allowedSources(version);
+        Map<Long, DocumentSection> remaining = new HashMap<>();
+        version.getSections().forEach(section -> remaining.put(section.getId(), section));
+        Set<Long> seen = new HashSet<>();
+        Set<Integer> positions = new HashSet<>();
+        for (PatchDraftRequest.Section input : request.sections()) {
+            if (!positions.add(input.sortOrder())) throw error(INVALID_INPUT);
+            validateSources(allowedSources, input.sourceAnswerRevisionIds());
+            DocumentSection section;
+            if (input.id() == null) {
+                section = version.addSection(input.type(), nonBlankTitle(input.title(), input.type()),
+                        input.content(), input.sortOrder());
+            } else {
+                if (!seen.add(input.id())) throw error(INVALID_INPUT);
+                section = remaining.remove(input.id());
+                if (section == null) throw error(RESOURCE_NOT_FOUND);
+                section.update(input.type(), nonBlankTitle(input.title(), section.getTitle()),
+                        input.content(), input.sortOrder());
+            }
+            section.replaceSources(input.sourceAnswerRevisionIds());
+        }
+
+        version.removeSections(remaining.values());
+        version.recordEdit(nonBlankTitle(request.title(), version.getTitle()),
+                clock.instant().truncatedTo(ChronoUnit.MICROS));
         versions.flush();
-        return toResponse(version);
+        return toVersionResponse(version);
+    }
+
+    private DocumentVersion requireDocumentVersion(Long projectId, Long documentId, Long versionId) {
+        return versions.findByIdAndDocument_Id(versionId, documentId)
+                .filter(candidate -> tasks.existsByIdAndProjectId(candidate.getDocument().getTaskId(), projectId))
+                .orElseThrow(() -> error(RESOURCE_NOT_FOUND));
+    }
+
+    private Set<Long> allowedSources(DocumentVersion version) {
+        if (version.getConfirmationId() != null) {
+            return requireConfirmation(version.getDocument().getTaskId(), version.getConfirmationId()).getRevisionIds();
+        }
+        if (version.getBaseVersionId() == null) return Set.of();
+
+        return versions.findByIdAndDocument_Id(version.getBaseVersionId(), version.getDocument().getId())
+                .filter(base -> base.getStatus() == DocumentVersion.Status.PUBLISHED)
+                .orElseThrow(() -> error(CONFLICT))
+                .getSections().stream()
+                .flatMap(section -> section.getSourceAnswerRevisionIds().stream())
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    private String nonBlankTitle(String input, String fallback) {
+        if (input == null) return fallback;
+        if (input.isBlank()) throw error(INVALID_INPUT);
+        return input.strip();
+    }
+
+    private InterviewConfirmation requireConfirmation(Long taskId, Long confirmationId) {
+        return confirmations.findById(confirmationId)
+                .filter(confirmation -> sessions.findById(confirmation.getSessionId())
+                        .filter(session -> taskId.equals(session.getTaskId())).isPresent())
+                .orElseThrow(() -> error(RESOURCE_NOT_FOUND));
+    }
+
+    private void validateSources(Set<Long> allowed, List<Long> sources) {
+        if (!allowed.containsAll(sources) || new HashSet<>(sources).size() != sources.size()) {
+            throw error(INVALID_INPUT);
+        }
+    }
+
+    private DocumentVersionResponse toVersionResponse(DocumentVersion version) {
+        Long documentId = version.getDocument().getId();
+        List<DocumentVersionResponse.Section> sections = version.getSections().stream()
+                .sorted(Comparator.comparingInt(DocumentSection::getPosition))
+                .map(section -> new DocumentVersionResponse.Section(section.getId(), section.getType(),
+                        section.getTitle(), section.getContent(), section.getPosition(), sourceIds(section)))
+                .toList();
+        return new DocumentVersionResponse(documentId, version.getId(),
+                versions.countByDocument_IdAndIdLessThanEqual(documentId, version.getId()), version.getStatus().name(),
+                version.getTitle(), sections, version.getRevision(),
+                version.getStatus() == DocumentVersion.Status.PUBLISHED ? version.getUpdatedAt() : null,
+                version.getCreatedBy());
+    }
+
+    private List<Long> sourceIds(DocumentSection section) {
+        return section.getSourceAnswerRevisionIds().stream().sorted().toList();
     }
 
     @Transactional
@@ -162,8 +289,9 @@ public class HandoverDocumentService {
         return version;
     }
 
-    private Long requireSameGeneration(DocumentVersion version, Long taskId, Long confirmationId) {
-        if (!taskId.equals(version.getDocument().getTaskId()) || !confirmationId.equals(version.getConfirmationId())) {
+    private Long requireSameGeneration(DocumentVersion version, Long taskId, Long confirmationId, Long requestedBy) {
+        if (!taskId.equals(version.getDocument().getTaskId()) || !confirmationId.equals(version.getConfirmationId())
+                || (version.getCreatedBy() != null && !requestedBy.equals(version.getCreatedBy()))) {
             throw error(CONFLICT);
         }
         return version.getId();
@@ -173,7 +301,7 @@ public class HandoverDocumentService {
         List<DraftResponse.Section> sections = version.getSections().stream()
                 .sorted(Comparator.comparingInt(DocumentSection::getPosition))
                 .map(section -> new DraftResponse.Section(section.getId(), section.getType(),
-                        section.getTitle(), section.getContent(), section.getPosition()))
+                        section.getTitle(), section.getContent(), section.getPosition(), sourceIds(section)))
                 .toList();
         return new DraftResponse(version.getDocument().getId(), version.getId(), version.getDocument().getTaskId(),
                 version.getConfirmationId(), version.getTitle(), version.getRevision(), version.getUpdatedAt(), sections);

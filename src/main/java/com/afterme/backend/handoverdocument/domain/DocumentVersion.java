@@ -22,10 +22,16 @@ public class DocumentVersion {
     @JoinColumn(name = "document_id", updatable = false)
     private HandoverDocument document;
 
-    @Column(nullable = false, updatable = false)
+    @Column(updatable = false)
     private Long confirmationId;
 
-    @Column(nullable = false, unique = true, updatable = false)
+    @Column(updatable = false)
+    private Long createdBy;
+
+    @Column(updatable = false)
+    private Long baseVersionId;
+
+    @Column(unique = true, updatable = false)
     private String generationJobId;
 
     @Enumerated(EnumType.STRING)
@@ -53,12 +59,31 @@ public class DocumentVersion {
     protected DocumentVersion() {
     }
 
+    public DocumentVersion copyAsDraft(Long authorId, Instant now) {
+        DocumentVersion draft = new DocumentVersion();
+        draft.document = document;
+        draft.baseVersionId = id;
+        draft.createdBy = authorId;
+        draft.status = Status.DRAFT;
+        draft.title = title;
+        draft.createdAt = now;
+        draft.updatedAt = now;
+
+        for (DocumentSection section : sections) {
+            draft.addSection(section.getType(), section.getTitle(), section.getContent(), section.getPosition())
+                    .replaceSources(List.copyOf(section.getSourceAnswerRevisionIds()));
+        }
+        return draft;
+    }
+
     public List<DocumentSection> getSections() {
         return List.copyOf(sections);
     }
 
-    public void addSection(String type, String title, String content, int position) {
-        sections.add(new DocumentSection(this, type, title, content, position));
+    public DocumentSection addSection(String type, String title, String content, int position) {
+        DocumentSection section = new DocumentSection(this, type, title, content, position);
+        sections.add(section);
+        return section;
     }
 
     public void removeSections(Collection<DocumentSection> removed) {

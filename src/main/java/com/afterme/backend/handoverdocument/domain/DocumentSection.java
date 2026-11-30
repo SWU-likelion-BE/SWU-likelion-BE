@@ -3,6 +3,10 @@ package com.afterme.backend.handoverdocument.domain;
 import jakarta.persistence.*;
 import lombok.Getter;
 
+import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
+
 @Entity
 @Table(name = "handover_document_section")
 @Getter
@@ -27,6 +31,16 @@ public class DocumentSection {
     @Column(nullable = false)
     private int position;
 
+    @ElementCollection
+    @CollectionTable(name = "section_source", joinColumns = @JoinColumn(name = "section_id"))
+    @Column(name = "answer_revision_id", nullable = false)
+    private Set<Long> sourceAnswerRevisionIds = new HashSet<>();
+
+    public void replaceSources(List<Long> sourceIds) {
+        sourceAnswerRevisionIds.clear();
+        sourceAnswerRevisionIds.addAll(sourceIds);
+    }
+
     protected DocumentSection() {
     }
 
@@ -36,6 +50,7 @@ public class DocumentSection {
     }
 
     public void update(String type, String title, String content, int position) {
+        DocumentSectionType.requireValid(type);
         this.type = type;
         this.title = title;
         this.content = content;

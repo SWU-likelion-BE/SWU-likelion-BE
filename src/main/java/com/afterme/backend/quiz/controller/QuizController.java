@@ -1,5 +1,6 @@
 package com.afterme.backend.quiz.controller;
 
+import org.springframework.http.HttpStatus;
 import com.afterme.backend.global.response.ApiResponse;
 import com.afterme.backend.global.security.LoginUserId;
 import com.afterme.backend.quiz.dto.QuizDtos.*;
@@ -23,6 +24,7 @@ public class QuizController {
     }
 
     @PostMapping("/{quizSetId}/attempts")
+    @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<ApiResponse<AttemptStarted>> start(@LoginUserId Long userId, @PathVariable Long projectId,
                                                             @PathVariable Long quizSetId) {
         return ResponseEntity.status(201).body(ApiResponse.of(service.start(userId, projectId, quizSetId)));

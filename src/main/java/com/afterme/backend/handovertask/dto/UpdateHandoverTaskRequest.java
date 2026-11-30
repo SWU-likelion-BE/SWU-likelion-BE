@@ -2,6 +2,7 @@ package com.afterme.backend.handovertask.dto;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonSetter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 
 public class UpdateHandoverTaskRequest{
@@ -41,6 +42,7 @@ public class UpdateHandoverTaskRequest{
     }
 
     @AssertTrue(message = "제목은 비어 있거나 공백일 수 없으며 255자 이하여야 합니다.")
+    @Schema(hidden = true)
     public boolean isTitleValid(){
         return !titleProvided
                 || (title != null && !title.isBlank() && title.length() <= 255);

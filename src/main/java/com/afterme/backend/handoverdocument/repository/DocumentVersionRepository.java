@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 public interface DocumentVersionRepository extends JpaRepository<DocumentVersion, Long> {
@@ -24,6 +25,30 @@ public interface DocumentVersionRepository extends JpaRepository<DocumentVersion
     Optional<DocumentVersion> findByIdAndDocument_Id(Long id, Long documentId);
 
     long countByDocument_IdAndIdLessThanEqual(Long documentId, Long versionId);
+
+    @Query(value = """
+            select history.id as "versionId", history.version_no as "versionNo", history.status as status,
+                   author.name as "authorName", history.created_at as "createdAt", history.published_at as "publishedAt"
+            from (
+                select version.id, version.created_by, version.created_at, version.published_at, version.status,
+                       row_number() over (order by version.id) as version_no
+                from handover_document_version version
+                where version.document_id = :documentId
+            ) history
+            left join app_user author on author.id = history.created_by
+            where :includeDrafts or history.status = 'PUBLISHED'
+            order by history.version_no desc
+            """, nativeQuery = true)
+    List<VersionHistoryRow> findHistory(@Param("documentId") Long documentId, @Param("includeDrafts") boolean includeDrafts);
+
+    interface VersionHistoryRow {
+        Long getVersionId();
+        long getVersionNo();
+        String getStatus();
+        String getAuthorName();
+        Instant getCreatedAt();
+        Instant getPublishedAt();
+    }
 
     @Modifying(flushAutomatically = true)
     @Query(value = """

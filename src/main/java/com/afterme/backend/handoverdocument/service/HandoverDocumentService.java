@@ -10,6 +10,7 @@ import com.afterme.backend.handoverdocument.dto.DocumentReadResponse;
 import com.afterme.backend.handoverdocument.repository.DocumentReadRepository;
 import com.afterme.backend.handoverdocument.domain.DocumentSection;
 import com.afterme.backend.handoverdocument.dto.DocumentVersionResponse;
+import com.afterme.backend.handoverdocument.dto.DocumentVersionHistoryItem;
 import com.afterme.backend.handoverdocument.dto.PatchDraftRequest;
 import com.afterme.backend.interview.domain.InterviewConfirmation;
 import com.afterme.backend.handoverdocument.domain.DocumentVersion;
@@ -109,6 +110,22 @@ public class HandoverDocumentService {
         return new DocumentListResponse(result.map(document -> new DocumentListResponse.Item(
                 document.getId(), document.getTaskId(), document.getPublishedVersionId(), document.getTitle()))
                 .getContent(), page, size, result.getTotalElements(), result.getTotalPages());
+    }
+
+    @Transactional(readOnly = true)
+    public List<DocumentVersionHistoryItem> listVersions(Long userId, Long projectId, Long documentId) {
+        boolean includeDrafts = canReadDraft(userId, projectId);
+        documents.findById(documentId)
+                .filter(document -> tasks.existsByIdAndProjectId(document.getTaskId(), projectId))
+                .orElseThrow(() -> error(RESOURCE_NOT_FOUND));
+
+        var history = versions.findHistory(documentId, includeDrafts);
+        if (!includeDrafts && history.isEmpty()) throw error(RESOURCE_NOT_FOUND);
+        return history.stream()
+                .map(row -> new DocumentVersionHistoryItem(row.getVersionId(), row.getVersionNo(),
+                        DocumentVersion.Status.valueOf(row.getStatus()), row.getAuthorName(), null,
+                        row.getCreatedAt(), row.getPublishedAt()))
+                .toList();
     }
 
     @Transactional(readOnly = true)

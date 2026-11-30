@@ -1,5 +1,6 @@
 package com.afterme.backend.ai.controller;
 
+import org.springframework.http.HttpStatus;
 import com.afterme.backend.ai.job.AiJobRegistry;
 import com.afterme.backend.global.response.ApiResponse;
 import com.afterme.backend.global.security.LoginUserId;
@@ -21,6 +22,7 @@ public class AiJobController {
     }
 
     @PostMapping("/retries")
+    @ResponseStatus(HttpStatus.ACCEPTED)
     public ResponseEntity<ApiResponse<Object>> retry(@LoginUserId Long userId, @PathVariable Long projectId,
                                                      @PathVariable String jobId) {
         return ResponseEntity.accepted().body(ApiResponse.of(registry.find(jobId).retry(userId, projectId, jobId)));

@@ -1,5 +1,6 @@
 package com.afterme.backend.auth.controller;
 
+import org.springframework.web.bind.annotation.ResponseStatus;
 import com.afterme.backend.auth.dto.*;
 import com.afterme.backend.auth.service.AuthService;
 import com.afterme.backend.global.response.ApiResponse;
@@ -21,6 +22,7 @@ public class AuthController {
     private final AuthService authService;
 
     @PostMapping("/signup")
+    @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<ApiResponse<SignupResponse>> signup(
             @Valid @RequestBody SignupRequest request
     ) {
@@ -45,6 +47,7 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     public ResponseEntity<Void> logout(
             @LoginUserId Long userId,
             @Valid @RequestBody RefreshTokenRequest request

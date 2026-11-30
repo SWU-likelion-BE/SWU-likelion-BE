@@ -1,5 +1,6 @@
 package com.afterme.backend.user.controller;
 
+import com.afterme.backend.organization.domain.OrganizationRole;
 import com.afterme.backend.global.security.JwtConfig;
 import com.afterme.backend.global.security.JwtProperties;
 import com.afterme.backend.global.security.SecurityConfig;
@@ -7,6 +8,7 @@ import com.afterme.backend.global.security.SecurityErrorResponder;
 import com.afterme.backend.global.security.TokenProvider;
 import com.afterme.backend.user.domain.User;
 import com.afterme.backend.user.dto.UpdateProfileRequest;
+import com.afterme.backend.user.dto.UserOrganizationResponse;
 import com.afterme.backend.user.dto.UserProfileResponse;
 import com.afterme.backend.user.repository.UserRepository;
 import com.afterme.backend.user.service.UserService;
@@ -22,6 +24,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -63,6 +66,19 @@ class UserControllerTest {
     void setUp() {
         user = User.create(PROFILE.email(), "hashed", PROFILE.name());
         given(userRepository.findById(42L)).willReturn(Optional.of(user));
+    }
+
+    @Test
+    void 내_조직_조회는_인증된_사용자의_멤버십을_반환한다() throws Exception {
+        given(userService.listOrganizations(42L))
+                .willReturn(List.of(new UserOrganizationResponse("10", "20", OrganizationRole.MEMBER)));
+
+        mockMvc.perform(get("/api/users/me/organizations")
+                        .header("Authorization", "Bearer " + token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].organizationId").value("10"))
+                .andExpect(jsonPath("$.data[0].memberId").value("20"))
+                .andExpect(jsonPath("$.data[0].memberRole").value("MEMBER"));
     }
 
     @Test

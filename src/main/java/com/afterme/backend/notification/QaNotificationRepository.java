@@ -72,6 +72,17 @@ class QaNotificationRepository {
                 .query(NOTIFICATION).list();
     }
 
+    Optional<QaNotification> findByRecipientAndId(Long recipientId, Long notificationId) {
+        return jdbc.sql("""
+            select notification.id, event.type, event.project_id, event.thread_id, event.reply_id,
+                   notification.created_at, notification.read_at
+            from qa_notification notification
+            join qa_outbox_event event on event.dedupe_key = notification.dedupe_key
+            where notification.recipient_id = :recipientId and notification.id = :notificationId
+            """).param("recipientId", recipientId).param("notificationId", notificationId)
+                .query(NOTIFICATION).optional();
+    }
+
     Optional<QaNotification> markRead(Long recipientId, Long notificationId) {
         return jdbc.sql("""
             update qa_notification notification

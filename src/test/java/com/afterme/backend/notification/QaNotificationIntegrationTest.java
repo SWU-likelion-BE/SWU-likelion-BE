@@ -9,25 +9,33 @@ import com.afterme.backend.qa.service.QaService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = "notification.worker.enabled=false")
+@AutoConfigureMockMvc
 @Transactional
 class QaNotificationIntegrationTest {
     @Autowired QaService qa;
     @Autowired QaNotificationRepository notifications;
     @Autowired JdbcTemplate jdbc;
+    @Autowired MockMvc mvc;
     @MockitoBean PublishedSectionReader sections;
 
     @Test
-    void routesEventsOnceAndOnlyTheRecipientCanMarkThemRead() {
+    void routesEventsOnceAndOnlyTheRecipientCanMarkThemRead() throws Exception {
         Long predecessor = createUser();
         Long otherPredecessor = createUser();
         Long withdrawnPredecessor = createUser();
@@ -61,10 +69,26 @@ class QaNotificationIntegrationTest {
             assertThat(notification.threadId()).isEqualTo(question.threadId());
             assertThat(notification.replyId()).isNull();
         });
+        Long notificationId = notifications.findInbox(successor, 0, 20).get(0).id();
+        var recipientToken = jwt().jwt(token -> token.subject(successor.toString()));
+        mvc.perform(get("/api/notifications").with(recipientToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].message").isNotEmpty());
+        mvc.perform(get("/api/notifications/{id}", notificationId).with(recipientToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.target.threadId").value(question.threadId().intValue()));
+        mvc.perform(get("/api/notifications/{id}", notificationId)
+                        .with(jwt().jwt(token -> token.subject(predecessor.toString()))))
+                .andExpect(status().isNotFound());
+
         assertThat(notifications.findInbox(successor, 0, 20)).singleElement().satisfies(notification -> {
             assertThat(notification.type()).isEqualTo(Type.ANSWER_CREATED);
             assertThat(notification.replyId()).isEqualTo(reply.replyId());
             assertThat(notification.readAt()).isNull();
+            assertThat(notification.message()).isNotBlank();
+            assertThat(notification.target().threadId()).isEqualTo(question.threadId());
+            assertThat(notifications.findByRecipientAndId(predecessor, notification.id())).isEmpty();
+            assertThat(notifications.findByRecipientAndId(successor, notification.id())).contains(notification);
             assertThat(notifications.markRead(predecessor, notification.id())).isEmpty();
             assertThat(notifications.markRead(successor, notification.id())).hasValueSatisfying(read -> {
                 assertThat(read.readAt()).isNotNull();

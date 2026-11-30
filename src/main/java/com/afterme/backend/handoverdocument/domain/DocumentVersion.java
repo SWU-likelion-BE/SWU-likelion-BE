@@ -70,8 +70,10 @@ public class DocumentVersion {
         draft.updatedAt = now;
 
         for (DocumentSection section : sections) {
-            draft.addSection(section.getType(), section.getTitle(), section.getContent(), section.getPosition())
-                    .replaceSources(List.copyOf(section.getSourceAnswerRevisionIds()));
+            DocumentSection copy = draft.addSection(section.getType(), section.getTitle(), section.getContent(),
+                    section.getPosition());
+            copy.replaceSources(List.copyOf(section.getSourceAnswerRevisionIds()));
+            copy.replaceAttachments(section.getAttachmentIds());
         }
         return draft;
     }

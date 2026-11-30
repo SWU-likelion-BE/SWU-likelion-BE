@@ -60,6 +60,13 @@ V18은 기존 응시를 원래 문항 구성에 연결하여 제출 기록을 �
 
 업무 첨부는 `DELETE /api/handovers/{projectId}/tasks/{taskId}/attachments/{attachmentId}`로 삭제합니다.
 활성 전임자만 호출할 수 있고, 성공 시 `204 No Content`를 반환합니다.
+공개 버전에 연결된 업무 첨부는 삭제 시 `409 CONFLICT`를 반환합니다.
+
+전임자는 문서 초안 수정 요청의 `sections[].attachmentIds`에 같은 업무의 첨부 ID를 넣어 섹션에 연결합니다.
+필드를 생략하면 기존 연결을 유지하고 빈 배열을 보내면 해당 섹션의 연결을 비웁니다.
+문서 버전 상세의 `taskId`와 `sections[].attachments[].id`를 사용해
+`GET /api/handovers/{projectId}/tasks/{taskId}/attachments/{attachmentId}`에서 파일을 다운로드합니다.
+후임자는 공개 문서 섹션에 연결된 첨부만 목록에서 조회하고 다운로드할 수 있습니다.
 
 ## Q&A 구현 현황
 

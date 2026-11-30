@@ -53,16 +53,16 @@ public class HandoverTaskAttachmentService {
 
     @Transactional(readOnly = true)
     public List<HandoverTaskAttachmentResponse> list(Long userId, Long projectId, Long taskId) {
-        access.project(userId, projectId);
+        boolean includeUnpublished = access.canReadUnpublished(userId, projectId);
         requireTask(projectId, taskId);
-        return attachments.listMetadata(taskId);
+        return attachments.listMetadata(taskId, includeUnpublished);
     }
 
     @Transactional(readOnly = true)
     public HandoverTaskAttachment download(Long userId, Long projectId, Long taskId, Long attachmentId) {
-        access.project(userId, projectId);
+        boolean includeUnpublished = access.canReadUnpublished(userId, projectId);
         requireTask(projectId, taskId);
-        return attachments.findByIdAndTaskId(attachmentId, taskId)
+        return attachments.findVisible(attachmentId, taskId, includeUnpublished)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
     }
 
@@ -71,6 +71,9 @@ public class HandoverTaskAttachmentService {
         access.role(userId, projectId, PREDECESSOR);
         access.mutable(access.lock(projectId));
         requireTask(projectId, taskId);
+        if (attachments.isLinkedToPublishedVersion(attachmentId, taskId)) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
         if (attachments.deleteFromTask(attachmentId, taskId) == 0) {
             throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
         }

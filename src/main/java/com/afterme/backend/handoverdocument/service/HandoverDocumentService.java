@@ -2,9 +2,6 @@ package com.afterme.backend.handoverdocument.service;
 
 import com.afterme.backend.global.exception.BusinessException;
 import com.afterme.backend.global.exception.ErrorCode;
-import com.afterme.backend.handover.repository.ProjectParticipantRepository;
-import com.afterme.backend.organization.domain.OrganizationMember;
-import com.afterme.backend.organization.repository.OrganizationMemberRepository;
 import com.afterme.backend.handoverdocument.dto.DocumentListResponse;
 import com.afterme.backend.handoverdocument.dto.DocumentReadResponse;
 import com.afterme.backend.handoverdocument.repository.DocumentReadRepository;
@@ -21,6 +18,8 @@ import com.afterme.backend.handoverdocument.dto.PublicationResponse;
 import com.afterme.backend.handoverdocument.repository.DocumentVersionRepository;
 import com.afterme.backend.handoverdocument.repository.HandoverDocumentRepository;
 import com.afterme.backend.handovertask.domain.HandoverTask;
+import com.afterme.backend.handovertask.dto.HandoverTaskAttachmentResponse;
+import com.afterme.backend.handovertask.repository.HandoverTaskAttachmentRepository;
 import com.afterme.backend.handovertask.repository.HandoverTaskRepository;
 import com.afterme.backend.interview.repository.InterviewConfirmationRepository;
 import com.afterme.backend.interview.repository.InterviewSessionRepository;
@@ -39,6 +38,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -57,8 +57,7 @@ public class HandoverDocumentService {
     private final LearningAccess access;
     private final Validator validator;
     private final Clock clock;
-    private final ProjectParticipantRepository participants;
-    private final OrganizationMemberRepository members;
+    private final HandoverTaskAttachmentRepository attachments;
     private final DocumentReadRepository reads;
 
     @Transactional
@@ -104,7 +103,7 @@ public class HandoverDocumentService {
 
     @Transactional(readOnly = true)
     public DocumentListResponse list(Long userId, Long projectId, int page, int size) {
-        boolean canReadDraft = canReadDraft(userId, projectId);
+        boolean canReadDraft = access.canReadUnpublished(userId, projectId);
         if (page < 0 || size < 1 || size > 100) throw error(INVALID_INPUT);
         var result = documents.findVisible(projectId, canReadDraft, PageRequest.of(page, size));
         return new DocumentListResponse(result.map(document -> new DocumentListResponse.Item(
@@ -114,7 +113,7 @@ public class HandoverDocumentService {
 
     @Transactional(readOnly = true)
     public List<DocumentVersionHistoryItem> listVersions(Long userId, Long projectId, Long documentId) {
-        boolean includeDrafts = canReadDraft(userId, projectId);
+        boolean includeDrafts = access.canReadUnpublished(userId, projectId);
         documents.findById(documentId)
                 .filter(document -> tasks.existsByIdAndProjectId(document.getTaskId(), projectId))
                 .orElseThrow(() -> error(RESOURCE_NOT_FOUND));
@@ -130,7 +129,7 @@ public class HandoverDocumentService {
 
     @Transactional(readOnly = true)
     public DocumentVersionResponse getVersion(Long userId, Long projectId, Long documentId, Long versionId) {
-        boolean canReadDraft = canReadDraft(userId, projectId);
+        boolean canReadDraft = access.canReadUnpublished(userId, projectId);
         DocumentVersion version = requireDocumentVersion(projectId, documentId, versionId);
         if (version.getStatus() != DocumentVersion.Status.PUBLISHED && !canReadDraft) {
             throw error(RESOURCE_NOT_FOUND);
@@ -145,19 +144,6 @@ public class HandoverDocumentService {
         DocumentVersion version = requireDocumentVersion(projectId, documentId, versionId);
         if (version.getStatus() != DocumentVersion.Status.PUBLISHED) throw error(RESOURCE_NOT_FOUND);
         return reads.record(versionId, userId, clock.instant().truncatedTo(ChronoUnit.MICROS));
-    }
-
-    private boolean canReadDraft(Long userId, Long projectId) {
-        var project = access.project(userId, projectId);
-        var roles = participants.findParticipantsByProjectId(projectId).stream()
-                .filter(p -> p.getMember().isActive() && p.getMember().getUser().getId().equals(userId))
-                .map(p -> p.getRole())
-                .toList();
-        if (roles.contains(PREDECESSOR)) return true;
-        boolean admin = members.findByOrganization_IdAndUser_Id(project.getOrganization().getId(), userId)
-                .map(OrganizationMember::isActiveAdmin).orElse(false);
-        if (!admin && roles.isEmpty()) throw error(RESOURCE_NOT_FOUND);
-        return admin;
     }
 
     @Transactional(readOnly = true)
@@ -191,6 +177,15 @@ public class HandoverDocumentService {
         }
 
         Set<Long> allowedSources = allowedSources(version);
+        Set<Long> requestedAttachmentIds = request.sections().stream()
+                .map(PatchDraftRequest.Section::attachmentIds)
+                .filter(Objects::nonNull)
+                .flatMap(List::stream)
+                .collect(Collectors.toSet());
+        if (attachmentMetadata(version.getDocument().getTaskId(), requestedAttachmentIds).size()
+                != requestedAttachmentIds.size()) {
+            throw error(INVALID_INPUT);
+        }
         Map<Long, DocumentSection> remaining = new HashMap<>();
         version.getSections().forEach(section -> remaining.put(section.getId(), section));
         Set<Long> seen = new HashSet<>();
@@ -210,6 +205,11 @@ public class HandoverDocumentService {
                         input.content(), input.sortOrder());
             }
             section.replaceSources(input.sourceAnswerRevisionIds());
+            if (input.attachmentIds() != null) {
+                Set<Long> ids = new HashSet<>(input.attachmentIds());
+                if (ids.size() != input.attachmentIds().size()) throw error(INVALID_INPUT);
+                section.replaceAttachments(ids);
+            }
         }
 
         version.removeSections(remaining.values());
@@ -260,20 +260,40 @@ public class HandoverDocumentService {
 
     private DocumentVersionResponse toVersionResponse(DocumentVersion version) {
         Long documentId = version.getDocument().getId();
+        var metadata = attachmentMetadata(version);
         List<DocumentVersionResponse.Section> sections = version.getSections().stream()
                 .sorted(Comparator.comparingInt(DocumentSection::getPosition))
                 .map(section -> new DocumentVersionResponse.Section(section.getId(), section.getType(),
-                        section.getTitle(), section.getContent(), section.getPosition(), sourceIds(section)))
+                        section.getTitle(), section.getContent(), section.getPosition(), sourceIds(section),
+                        sectionAttachments(section, metadata)))
                 .toList();
         return new DocumentVersionResponse(documentId, version.getId(),
                 versions.countByDocument_IdAndIdLessThanEqual(documentId, version.getId()), version.getStatus().name(),
                 version.getTitle(), sections, version.getRevision(),
                 version.getStatus() == DocumentVersion.Status.PUBLISHED ? version.getUpdatedAt() : null,
-                version.getCreatedBy());
+                version.getCreatedBy(), version.getDocument().getTaskId());
     }
 
     private List<Long> sourceIds(DocumentSection section) {
         return section.getSourceAnswerRevisionIds().stream().sorted().toList();
+    }
+
+    private Map<Long, HandoverTaskAttachmentResponse> attachmentMetadata(DocumentVersion version) {
+        Set<Long> ids = version.getSections().stream()
+                .flatMap(section -> section.getAttachmentIds().stream())
+                .collect(Collectors.toSet());
+        return attachmentMetadata(version.getDocument().getTaskId(), ids);
+    }
+
+    private Map<Long, HandoverTaskAttachmentResponse> attachmentMetadata(Long taskId, Set<Long> ids) {
+        if (ids.isEmpty()) return Map.of();
+        return attachments.listMetadataByIds(taskId, ids).stream()
+                .collect(Collectors.toMap(HandoverTaskAttachmentResponse::id, metadata -> metadata));
+    }
+
+    private List<HandoverTaskAttachmentResponse> sectionAttachments(
+            DocumentSection section, Map<Long, HandoverTaskAttachmentResponse> metadata) {
+        return section.getAttachmentIds().stream().sorted().filter(metadata::containsKey).map(metadata::get).toList();
     }
 
     @Transactional
@@ -315,10 +335,12 @@ public class HandoverDocumentService {
     }
 
     private DraftResponse toResponse(DocumentVersion version) {
+        var metadata = attachmentMetadata(version);
         List<DraftResponse.Section> sections = version.getSections().stream()
                 .sorted(Comparator.comparingInt(DocumentSection::getPosition))
                 .map(section -> new DraftResponse.Section(section.getId(), section.getType(),
-                        section.getTitle(), section.getContent(), section.getPosition(), sourceIds(section)))
+                        section.getTitle(), section.getContent(), section.getPosition(), sourceIds(section),
+                        sectionAttachments(section, metadata)))
                 .toList();
         return new DraftResponse(version.getDocument().getId(), version.getId(), version.getDocument().getTaskId(),
                 version.getConfirmationId(), version.getTitle(), version.getRevision(), version.getUpdatedAt(), sections);

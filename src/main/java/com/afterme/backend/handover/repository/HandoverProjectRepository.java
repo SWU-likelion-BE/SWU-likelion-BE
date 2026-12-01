@@ -19,21 +19,12 @@ public interface HandoverProjectRepository extends JpaRepository<HandoverProject
 
     // 목록과 상세에 같은 접근 조건을 적용
     String ACCESS_CONDITION = """
-        (
-            exists (
-                select participant.id
-                from ProjectParticipant participant
-                where participant.project = project
-                and participant.member.user.id = :userId
-            )
-            or exists (
-                select orgMember.id
-                from OrganizationMember orgMember
-                where orgMember.organization = project.organizationId
-                  and orgMember.user.id = :userId
-                  and orgMember.role = com.afterme.backend.organization.domain.OrganizationRole.ADMIN
-                  and orgMember.status = com.afterme.backend.organization.domain.OrganizationMemberStatus.ACTIVE
-            )
+        exists (
+            select participant.id
+            from ProjectParticipant participant
+            where participant.project = project
+              and participant.member.user.id = :userId
+              and participant.member.status = com.afterme.backend.organization.domain.OrganizationMemberStatus.ACTIVE
         )
         """;
 

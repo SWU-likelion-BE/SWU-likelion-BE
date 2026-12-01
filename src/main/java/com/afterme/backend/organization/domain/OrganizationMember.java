@@ -3,8 +3,6 @@ package com.afterme.backend.organization.domain;
 import com.afterme.backend.user.domain.User;
 import jakarta.persistence.*;
 
-import static com.afterme.backend.organization.domain.OrganizationRole.ADMIN;
-
 @Entity
 @Table(name="organization_member")
 public class OrganizationMember {
@@ -36,13 +34,6 @@ public class OrganizationMember {
         member.role = OrganizationRole.MEMBER;
         member.status = OrganizationMemberStatus.ACTIVE;
         return member;
-    }
-
-    public boolean isActiveAdmin(){
-
-        return status == OrganizationMemberStatus.ACTIVE
-                && role == OrganizationRole.ADMIN;
-
     }
 
     public boolean isActive(){

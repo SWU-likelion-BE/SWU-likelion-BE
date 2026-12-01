@@ -49,7 +49,7 @@ class DocumentJobHandlerIntegrationTest {
                 insert into handover_project(organization_id, title, role_name, dead_line)
                 values (?, 'Document project', 'Role', current_date + 1) returning id
                 """, Long.class, organization);
-        participant(predecessor, "ADMIN", "PREDECESSOR");
+        participant(predecessor, "MEMBER", "PREDECESSOR");
         participant(successor, "MEMBER", "SUCCESSOR");
         task = jdbc.queryForObject("""
                 insert into handover_task(project_id, title, overview, details, created_at, updated_at)

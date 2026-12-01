@@ -7,6 +7,8 @@ import com.afterme.backend.auth.repository.RefreshTokenRepository;
 import com.afterme.backend.global.exception.BusinessException;
 import com.afterme.backend.global.exception.ErrorCode;
 import com.afterme.backend.global.security.TokenProvider;
+import com.afterme.backend.organization.repository.OrganizationRepository;
+import com.afterme.backend.organization.repository.OrganizationMemberRepository;
 import com.afterme.backend.user.domain.User;
 import com.afterme.backend.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +42,8 @@ class AuthServiceLoginTest {
     @Mock RefreshTokenRepository refreshTokenRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock TokenProvider tokenProvider;
+    @Mock OrganizationRepository organizations;
+    @Mock OrganizationMemberRepository organizationMembers;
 
     AuthService authService;
     User user;
@@ -49,7 +53,7 @@ class AuthServiceLoginTest {
         authService = new AuthService(
                 userRepository, refreshTokenRepository, passwordEncoder, tokenProvider,
                 new LoginPolicyProperties(5, Duration.ofMinutes(30)),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), organizations, organizationMembers);
         user = User.create("user@afterme.com", "hashed", "홍길동");
         ReflectionTestUtils.setField(user, "id", 1L);
     }

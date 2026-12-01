@@ -7,6 +7,7 @@ import com.afterme.backend.handover.domain.HandoverProject;
 import com.afterme.backend.handover.domain.ParticipantRole;
 import com.afterme.backend.handover.domain.ProjectParticipant;
 import com.afterme.backend.handover.dto.CreateHandoverInvitationRequest;
+import com.afterme.backend.handover.dto.HandoverInvitationListItem;
 import com.afterme.backend.handover.dto.HandoverInvitationPreviewResponse;
 import com.afterme.backend.handover.dto.HandoverInvitationResponse;
 import com.afterme.backend.handover.dto.JoinHandoverResponse;
@@ -23,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -37,14 +39,11 @@ public class HandoverInvitationService {
 
     @Transactional
     public HandoverInvitationResponse create(Long userId, Long projectId, CreateHandoverInvitationRequest request) {
-        HandoverProject project = projects.findById(projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
-        if (!participants.existsByProject_IdAndMember_User_IdAndRole(projectId, userId, ParticipantRole.PREDECESSOR)) {
-            throw new BusinessException(ErrorCode.FORBIDDEN);
-        }
+        HandoverProject project = requirePredecessorProject(userId, projectId);
+        String name = request.name() == null || request.name().isBlank() ? null : request.name();
 
         HandoverInvitation invitation = invitations.save(new HandoverInvitation(
-                project, request.name(), request.email(), request.roleName(), UUID.randomUUID().toString()
+                project, name, request.email(), request.roleName(), UUID.randomUUID().toString()
         ));
         return new HandoverInvitationResponse(invitation.getCode());
     }
@@ -89,6 +88,23 @@ public class HandoverInvitationService {
         participants.save(ProjectParticipant.successor(project, member, invitation.getInviteRole()));
         invitation.markUsed(Instant.now());
         return new JoinHandoverResponse(project.getId().toString());
+    }
+
+    @Transactional(readOnly = true)
+    public List<HandoverInvitationListItem> findAll(Long userId, Long projectId) {
+        requirePredecessorProject(userId, projectId);
+        return invitations.findAllByProject_IdOrderByIdDesc(projectId).stream()
+                .map(HandoverInvitationListItem::from)
+                .toList();
+    }
+
+    private HandoverProject requirePredecessorProject(Long userId, Long projectId) {
+        HandoverProject project = projects.findById(projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (!participants.existsByProject_IdAndMember_User_IdAndRole(projectId, userId, ParticipantRole.PREDECESSOR)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+        return project;
     }
 
     private void validateInvitation(HandoverInvitation invitation, User user) {

@@ -5,6 +5,7 @@ import com.afterme.backend.global.exception.ErrorCode;
 import com.afterme.backend.handover.domain.ParticipantRole;
 import com.afterme.backend.handover.dto.CreateHandoverInvitationRequest;
 import com.afterme.backend.handover.dto.CreateHandoverRequest;
+import com.afterme.backend.handover.dto.HandoverInvitationListItem;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,6 +86,23 @@ class HandoverInvitationServiceIntegrationTest {
         assertThat(configuredDetail.minimumCompleteness()).isEqualTo(90);
         assertThat(configuredDetail.quizPassingScore()).isEqualTo(85);
         assertError(() -> invitations.join(successorId, code), ErrorCode.CONFLICT);
+    }
+
+    @Test
+    void listsInvitationsOnlyForThePredecessorAndAllowsAnOmittedName() {
+        assertThat(invitations.findAll(predecessorId, projectId)).isEmpty();
+        String code = invitations.create(predecessorId, projectId,
+                new CreateHandoverInvitationRequest(null, request.email(), request.roleName())).code();
+
+        assertThat(invitations.findAll(predecessorId, projectId)).containsExactly(
+                new HandoverInvitationListItem(code, request.email(), null, request.roleName(),
+                        HandoverInvitationListItem.Status.PENDING));
+        invitations.join(successorId, code);
+
+        assertError(() -> invitations.findAll(successorId, projectId), ErrorCode.FORBIDDEN);
+        assertThat(invitations.findAll(predecessorId, projectId)).containsExactly(
+                new HandoverInvitationListItem(code, request.email(), null, request.roleName(),
+                        HandoverInvitationListItem.Status.ACCEPTED));
     }
 
     @Test

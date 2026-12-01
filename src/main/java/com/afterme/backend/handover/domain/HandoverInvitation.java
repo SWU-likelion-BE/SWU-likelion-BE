@@ -19,7 +19,7 @@ public class HandoverInvitation {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "invite_name", nullable = false)
+    @Column(name = "invite_name")
     private String inviteName;
 
     @Column(name = "invite_email", nullable = false)
@@ -50,6 +50,10 @@ public class HandoverInvitation {
 
     public HandoverProject getProject() {
         return project;
+    }
+
+    public String getInviteName() {
+        return inviteName;
     }
 
     public String getInviteEmail() {

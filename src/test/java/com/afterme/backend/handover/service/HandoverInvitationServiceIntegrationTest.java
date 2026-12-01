@@ -5,6 +5,7 @@ import com.afterme.backend.global.exception.ErrorCode;
 import com.afterme.backend.handover.domain.ParticipantRole;
 import com.afterme.backend.handover.dto.CreateHandoverInvitationRequest;
 import com.afterme.backend.handover.dto.CreateHandoverRequest;
+import com.afterme.backend.handover.dto.HandoverInvitationListItem;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -88,6 +89,23 @@ class HandoverInvitationServiceIntegrationTest {
     }
 
     @Test
+    void listsInvitationsOnlyForThePredecessorAndAllowsAnOmittedName() {
+        assertThat(invitations.findAll(predecessorId, projectId)).isEmpty();
+        String code = invitations.create(predecessorId, projectId,
+                new CreateHandoverInvitationRequest(null, request.email(), request.roleName())).code();
+
+        assertThat(invitations.findAll(predecessorId, projectId)).containsExactly(
+                new HandoverInvitationListItem(code, request.email(), null, request.roleName(),
+                        HandoverInvitationListItem.Status.PENDING));
+        invitations.join(successorId, code);
+
+        assertError(() -> invitations.findAll(successorId, projectId), ErrorCode.FORBIDDEN);
+        assertThat(invitations.findAll(predecessorId, projectId)).containsExactly(
+                new HandoverInvitationListItem(code, request.email(), null, request.roleName(),
+                        HandoverInvitationListItem.Status.ACCEPTED));
+    }
+
+    @Test
     void rejectsUnauthorizedIssuanceAndInvalidParticipation() {
         assertError(() -> invitations.create(successorId, projectId, request), ErrorCode.FORBIDDEN);
         assertError(() -> invitations.preview(successorId, "invalid-code"), ErrorCode.INVALID_INPUT);
@@ -97,6 +115,49 @@ class HandoverInvitationServiceIntegrationTest {
         assertError(() -> invitations.preview(predecessorId, code), ErrorCode.FORBIDDEN);
         assertError(() -> invitations.join(predecessorId, code), ErrorCode.FORBIDDEN);
         assertThat(invitations.join(successorId, code).projectId()).isEqualTo(projectId.toString());
+    }
+
+    @Test
+    void deletionHidesHandoverForBothRolesAndDisablesPendingInvitations() {
+        String acceptedCode = invitations.create(predecessorId, projectId, request).code();
+        invitations.join(successorId, acceptedCode);
+        String pendingCode = invitations.create(predecessorId, projectId, request).code();
+
+        assertError(() -> handovers.delete(successorId, projectId), ErrorCode.FORBIDDEN);
+        assertThat(handovers.findDetail(successorId, projectId).id()).isEqualTo(projectId.toString());
+
+        handovers.delete(predecessorId, projectId);
+        entityManager.flush();
+        entityManager.clear();
+
+        for (Long participantId : List.of(predecessorId, successorId)) {
+            assertThat(handovers.findAll(participantId, organizationId, null, 0, 20).items()).isEmpty();
+            assertError(() -> handovers.findDetail(participantId, projectId), ErrorCode.RESOURCE_NOT_FOUND);
+        }
+        assertError(() -> handovers.delete(predecessorId, projectId), ErrorCode.RESOURCE_NOT_FOUND);
+        assertError(() -> invitations.findAll(predecessorId, projectId), ErrorCode.RESOURCE_NOT_FOUND);
+        assertError(() -> invitations.create(predecessorId, projectId, request), ErrorCode.RESOURCE_NOT_FOUND);
+        assertError(() -> invitations.preview(successorId, pendingCode), ErrorCode.INVALID_INPUT);
+        assertError(() -> invitations.join(successorId, pendingCode), ErrorCode.INVALID_INPUT);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from handover_project where id = ? and deleted_at is not null",
+                Long.class, projectId)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from handover_invitation where project_id = ?",
+                Long.class, projectId)).isEqualTo(2L);
+    }
+
+    @Test
+    void completedHandoverCannotBeDeletedAndRemainsVisibleToSuccessor() {
+        String code = invitations.create(predecessorId, projectId, request).code();
+        invitations.join(successorId, code);
+        entityManager.flush();
+        entityManager.clear();
+        jdbc.update("update handover_project set status = 'COMPLETED', completed_at = current_timestamp where id = ?",
+                projectId);
+
+        assertError(() -> handovers.delete(predecessorId, projectId), ErrorCode.CONFLICT);
+        assertThat(handovers.findDetail(successorId, projectId).status()).isEqualTo("COMPLETED");
     }
 
     private void assertError(Runnable action, ErrorCode code) {

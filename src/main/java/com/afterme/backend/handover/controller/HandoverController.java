@@ -7,9 +7,12 @@ import com.afterme.backend.handover.service.HandoverInvitationService;
 import com.afterme.backend.handover.service.HandoverService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/handovers")
@@ -18,6 +21,16 @@ public class HandoverController {
 
     private final HandoverService handoverService;
     private final HandoverInvitationService invitationService;
+
+    @GetMapping("/{projectId}/invitations")
+    public ResponseEntity<ApiResponse<List<HandoverInvitationListItem>>> getInvitations(
+            @LoginUserId Long userId,
+            @PathVariable("projectId") Long projectId
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.of(invitationService.findAll(userId, projectId)));
+    }
 
     @PostMapping("/{projectId}/invitations")
     @ResponseStatus(HttpStatus.CREATED)
@@ -64,6 +77,16 @@ public class HandoverController {
     ){
         HandoverDetailResponse response = handoverService.findDetail(userId, projectId);
         return ResponseEntity.ok(ApiResponse.of(response));
+    }
+
+    @DeleteMapping("/{projectId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public ResponseEntity<Void> deleteHandover(
+            @LoginUserId Long userId,
+            @PathVariable("projectId") Long projectId
+    ) {
+        handoverService.delete(userId, projectId);
+        return ResponseEntity.noContent().build();
     }
 
     //인수인계 마감일 연장

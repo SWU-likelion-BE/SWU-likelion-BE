@@ -7,11 +7,19 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface HandoverInvitationRepository extends JpaRepository<HandoverInvitation, Long> {
 
-    Optional<HandoverInvitation> findByCode(String code);
+    List<HandoverInvitation> findAllByProject_IdOrderByIdDesc(Long projectId);
+
+    @Query("""
+        select invitation from HandoverInvitation invitation
+        join fetch invitation.project
+        where invitation.code = :code
+        """)
+    Optional<HandoverInvitation> findByCode(@Param("code") String code);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select invitation from HandoverInvitation invitation where invitation.code = :code")

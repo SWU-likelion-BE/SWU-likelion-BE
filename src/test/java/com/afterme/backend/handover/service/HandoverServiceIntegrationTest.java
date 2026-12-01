@@ -61,7 +61,7 @@ class HandoverServiceIntegrationTest {
                 "INSERT INTO organization (owner_id) VALUES (?) RETURNING id", Long.class, userId);
         memberId = jdbc.queryForObject("""
                 INSERT INTO organization_member (organization_id, user_id, organization_role, status)
-                VALUES (?, ?, 'ADMIN', 'ACTIVE') RETURNING id
+                VALUES (?, ?, 'MEMBER', 'ACTIVE') RETURNING id
                 """, Long.class, organizationId, userId);
     }
 
@@ -69,7 +69,7 @@ class HandoverServiceIntegrationTest {
     void listsOnlyTheRequestingUsersOrganizationMemberships() {
         assertThat(users.listOrganizations(userId))
                 .containsExactly(new UserOrganizationResponse(organizationId.toString(), memberId.toString(),
-                        OrganizationRole.ADMIN));
+                        OrganizationRole.MEMBER));
         assertThat(users.listOrganizations(-1L)).isEmpty();
     }
 

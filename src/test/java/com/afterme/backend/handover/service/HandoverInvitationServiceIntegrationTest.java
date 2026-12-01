@@ -47,7 +47,7 @@ class HandoverInvitationServiceIntegrationTest {
                 "INSERT INTO organization (owner_id) VALUES (?) RETURNING id", Long.class, predecessorId);
         Long memberId = jdbc.queryForObject("""
                 INSERT INTO organization_member (organization_id, user_id, organization_role, status)
-                VALUES (?, ?, 'ADMIN', 'ACTIVE') RETURNING id
+                VALUES (?, ?, 'MEMBER', 'ACTIVE') RETURNING id
                 """, Long.class, organizationId, predecessorId);
         var project = handovers.create(predecessorId, new CreateHandoverRequest(
                 organizationId.toString(), "Test handover", "Treasurer",

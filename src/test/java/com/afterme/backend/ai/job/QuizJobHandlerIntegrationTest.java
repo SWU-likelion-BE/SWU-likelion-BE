@@ -50,7 +50,7 @@ class QuizJobHandlerIntegrationTest {
                 insert into handover_project(organization_id, title, role_name, dead_line)
                 values (?, 'AI job project', 'Role', current_date + 1) returning id
                 """, Long.class, organization);
-        participant(organization, predecessor, "ADMIN", "PREDECESSOR");
+        participant(organization, predecessor, "MEMBER", "PREDECESSOR");
         participant(organization, successor, "MEMBER", "SUCCESSOR");
         given(documents.requirePublishedVersion(project, 10L)).willReturn(new PublishedVersion(project, 20L, 10L,
                 List.of(new Section(11L, "TOOLS", "공용 계정 비밀번호는 총무가 관리한다."))));

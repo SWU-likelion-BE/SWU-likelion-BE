@@ -9,6 +9,10 @@ import com.afterme.backend.auth.repository.RefreshTokenRepository;
 import com.afterme.backend.global.exception.BusinessException;
 import com.afterme.backend.global.exception.ErrorCode;
 import com.afterme.backend.global.security.TokenProvider;
+import com.afterme.backend.organization.domain.Organization;
+import com.afterme.backend.organization.domain.OrganizationMember;
+import com.afterme.backend.organization.repository.OrganizationRepository;
+import com.afterme.backend.organization.repository.OrganizationMemberRepository;
 import com.afterme.backend.user.domain.User;
 import com.afterme.backend.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +36,8 @@ public class AuthService {
     private final TokenProvider tokenProvider;
     private final LoginPolicyProperties loginPolicy;
     private final Clock clock;
+    private final OrganizationRepository organizations;
+    private final OrganizationMemberRepository organizationMembers;
 
     @Transactional
     public SignupResponse signup(SignupRequest request) {
@@ -47,12 +53,17 @@ public class AuthService {
                 request.name().trim()
         );
 
+        User savedUser;
         try {
-            return SignupResponse.from(userRepository.saveAndFlush(user));
+            savedUser = userRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException exception) {
             // 동시에 같은 이메일로 가입한 경우 unique 제약으로 막힌다.
             throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
         }
+
+        Organization organization = organizations.save(Organization.ownedBy(savedUser));
+        organizationMembers.save(OrganizationMember.activeMember(organization, savedUser));
+        return SignupResponse.from(savedUser);
     }
 
     /**

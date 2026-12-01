@@ -52,7 +52,7 @@ class HandoverDocumentIntegrationTest {
                 insert into handover_project(organization_id, title, role_name, dead_line)
                 values (?, 'Handover', 'Role', current_date + 1) returning id
                 """, organization);
-        participant(organization, predecessor, "ADMIN", "PREDECESSOR");
+        participant(organization, predecessor, "MEMBER", "PREDECESSOR");
         participant(organization, successor, "MEMBER", "SUCCESSOR");
         task = insert("""
                 insert into handover_task(project_id, title, created_at, updated_at)

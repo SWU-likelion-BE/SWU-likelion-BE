@@ -39,7 +39,7 @@ class FrontendQuizIntegrationTest {
         predecessor = user(); successor = user();
         Long organization = insert("insert into organization(owner_id) values (?) returning id", predecessor);
         project = insert("insert into handover_project(organization_id,title,role_name,dead_line) values (?, 'Frontend quiz','Role',current_date+1) returning id", organization);
-        participant(organization, predecessor, "ADMIN", "PREDECESSOR");
+        participant(organization, predecessor, "MEMBER", "PREDECESSOR");
         participant(organization, successor, "MEMBER", "SUCCESSOR");
         Long task = insert("insert into handover_task(project_id,title,created_at,updated_at) values (?, 'Task',now(),now()) returning id", project);
         Long session = insert("insert into interview_session(project_id,task_id,status,created_by,created_at,updated_at) values (?,?,'CONFIRMED',?,now(),now()) returning id", project, task, predecessor);

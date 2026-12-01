@@ -31,7 +31,7 @@ class InterviewServiceIntegrationTest {
         successor = user("Successor");
         organization = jdbc.queryForObject("insert into organization(owner_id) values (?) returning id", Long.class, predecessor);
         project = project();
-        participant(project, predecessor, "ADMIN", "PREDECESSOR");
+        participant(project, predecessor, "MEMBER", "PREDECESSOR");
         participant(project, successor, "MEMBER", "SUCCESSOR");
         task = task(project);
     }

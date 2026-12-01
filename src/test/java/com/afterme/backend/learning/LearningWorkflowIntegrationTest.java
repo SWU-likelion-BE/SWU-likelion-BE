@@ -53,7 +53,7 @@ class LearningWorkflowIntegrationTest {
                 insert into handover_project(organization_id, title, role_name, dead_line)
                 values (?, 'Learning project', 'Role', current_date + 1) returning id
                 """, Long.class, organization);
-        participant(organization, predecessor, "ADMIN", "PREDECESSOR");
+        participant(organization, predecessor, "MEMBER", "PREDECESSOR");
         participant(organization, successor, "MEMBER", "SUCCESSOR");
         given(documents.requirePublishedVersion(project, 10L)).willReturn(version("Original evidence"));
         given(documents.requirePublishedChecklistItem(project, 20L, 10L, 30L)).willReturn(new ChecklistItem(project, 20L, 10L, 30L));
@@ -71,9 +71,8 @@ class LearningWorkflowIntegrationTest {
     @Test void approvalWritesProjectAndAuditAtomicallyAndIsIdempotent() {
         learningDone(); identitiesDone();
         assertThat(readiness.get(successor, project).eligible()).isTrue();
-        assertThat(workflow.request(predecessor, project).status()).isEqualTo("REQUESTED");
-        workflow.request(predecessor, project);
-        assertThat(workflow.state(successor, project).approvalRequirementsMet()).isTrue();
+        assertThat(workflow.request(predecessor, project).status()).isEqualTo("APPROVED");
+        assertThat(workflow.request(predecessor, project).status()).isEqualTo("APPROVED");
         assertThat(workflow.approve(predecessor, project).status()).isEqualTo("APPROVED");
         workflow.approve(predecessor, project);
         em.flush(); em.clear();
@@ -88,8 +87,9 @@ class LearningWorkflowIntegrationTest {
     }
 
     @Test void finalApprovalRechecksNewUnansweredQuestionAfterRequest() {
-        learningDone(); identitiesDone();
-        workflow.request(predecessor, project);
+        learningDone();
+        assertThat(workflow.request(predecessor, project).status()).isEqualTo("REQUESTED");
+        identitiesDone();
         qa.create(successor, project, new CreateQuestion(11L, "New question"));
         assertThat(readiness.get(successor, project).unmet()).extracting(ReadinessService.Requirement::code).contains("UNANSWERED_QUESTIONS");
         error(() -> workflow.approve(predecessor, project), ErrorCode.CONFLICT);
@@ -97,8 +97,9 @@ class LearningWorkflowIntegrationTest {
     }
 
     @Test void finalApprovalRechecksChangedMinimum() {
-        learningDone(); identitiesDone();
-        workflow.request(predecessor, project);
+        learningDone();
+        assertThat(workflow.request(predecessor, project).status()).isEqualTo("REQUESTED");
+        identitiesDone();
         confirmations.updateCriteria(predecessor, project, new UpdateCriteria(100, null, 0L));
         assertThat(workflow.state(successor, project).predecessorConfirmed()).isTrue();
         error(() -> workflow.approve(predecessor, project), ErrorCode.CONFLICT);
@@ -220,8 +221,9 @@ class LearningWorkflowIntegrationTest {
     }
 
     @Test void approvalRechecksPageViewsAfterRequest() {
-        learningDone(); identitiesDone();
-        workflow.request(predecessor, project);
+        learningDone();
+        assertThat(workflow.request(predecessor, project).status()).isEqualTo("REQUESTED");
+        identitiesDone();
         given(documents.pageViews(eq(project), anySet(), anySet())).willReturn(new PageViews(true, Set.of()));
         error(() -> workflow.approve(predecessor, project), ErrorCode.CONFLICT);
         assertNotApproved();

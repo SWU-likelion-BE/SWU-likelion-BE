@@ -4,6 +4,8 @@ import com.afterme.backend.auth.dto.SignupRequest;
 import com.afterme.backend.auth.dto.SignupResponse;
 import com.afterme.backend.global.exception.BusinessException;
 import com.afterme.backend.global.exception.ErrorCode;
+import com.afterme.backend.organization.repository.OrganizationRepository;
+import com.afterme.backend.organization.repository.OrganizationMemberRepository;
 import com.afterme.backend.user.domain.User;
 import com.afterme.backend.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -31,6 +33,9 @@ class AuthServiceSignupTest {
     @Mock
     PasswordEncoder passwordEncoder;
 
+    @Mock OrganizationRepository organizations;
+    @Mock OrganizationMemberRepository organizationMembers;
+
     @InjectMocks
     AuthService authService;
 
@@ -39,6 +44,8 @@ class AuthServiceSignupTest {
         given(userRepository.existsByEmail("user@afterme.com")).willReturn(false);
         given(passwordEncoder.encode("password1")).willReturn("hashed");
         given(userRepository.saveAndFlush(any(User.class))).willAnswer(inv -> inv.getArgument(0));
+
+        given(organizations.save(any())).willAnswer(inv -> inv.getArgument(0));
 
         SignupResponse response = authService.signup(
                 new SignupRequest("  User@AfterMe.com ", "password1", " 홍길동 "));
@@ -49,6 +56,7 @@ class AuthServiceSignupTest {
         assertThat(saved.getEmail()).isEqualTo("user@afterme.com");
         assertThat(saved.getPasswordHash()).isEqualTo("hashed");
         assertThat(saved.getName()).isEqualTo("홍길동");
+        verify(organizationMembers).save(any());
         assertThat(response.email()).isEqualTo("user@afterme.com");
     }
 

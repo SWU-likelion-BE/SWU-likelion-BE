@@ -4,6 +4,7 @@ import com.afterme.backend.completion.domain.*;
 import com.afterme.backend.completion.dto.CompletionDtos.*;
 import com.afterme.backend.completion.repository.*;
 import com.afterme.backend.global.exception.*;
+import com.afterme.backend.handover.domain.HandoverProject;
 import com.afterme.backend.handover.domain.ParticipantRole;
 import com.afterme.backend.learning.service.LearningAccess;
 import lombok.RequiredArgsConstructor;
@@ -49,30 +50,43 @@ public class CompletionWorkflowService {
         access.mutable(project);
         var evaluation = readiness.evaluate(projectId);
         if (!evaluation.eligible()) throw new BusinessException(ErrorCode.CONFLICT);
-        if (existing.isPresent()) return view(existing.get());
         var now = clock.instant();
-        var flow = workflows.save(CompletionWorkflow.request(projectId, userId, now));
-        audits.save(CompletionAudit.record(projectId, "REQUESTED", userId, evaluation, now));
+        var flow = existing.orElseGet(() -> {
+            var requested = workflows.save(CompletionWorkflow.request(projectId, userId, now));
+            audits.save(CompletionAudit.record(projectId, "REQUESTED", userId, evaluation, now));
+            return requested;
+        });
+        if (bothParticipantsConfirmed(userId, projectId)) {
+            complete(project, flow, userId, evaluation, now);
+        }
         return view(flow);
     }
 
     @Transactional
     public Approval approve(Long userId, Long projectId) {
-        access.admin(userId, projectId);
+        access.role(userId, projectId, ParticipantRole.PREDECESSOR);
         var project = access.lock(projectId);
         var flow = workflows.findById(projectId).orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT));
         if (flow.getStatus() == CompletionWorkflow.Status.APPROVED) return view(flow);
         access.mutable(project);
         // Re-read current criteria, documents, quiz results, Q&A, checklist and confirmations under the project lock.
         var evaluation = readiness.evaluate(projectId);
-        var identity = confirmations.state(userId, projectId);
-        if (!evaluation.eligible() || !identity.predecessorConfirmed() || !identity.successorConfirmed())
+        if (!evaluation.eligible() || !bothParticipantsConfirmed(userId, projectId))
             throw new BusinessException(ErrorCode.CONFLICT);
-        var now = clock.instant();
+        complete(project, flow, userId, evaluation, clock.instant());
+        return view(flow);
+    }
+
+    private boolean bothParticipantsConfirmed(Long userId, Long projectId) {
+        var identity = confirmations.state(userId, projectId);
+        return identity.predecessorConfirmed() && identity.successorConfirmed();
+    }
+
+    private void complete(HandoverProject project, CompletionWorkflow flow, Long userId,
+                          ReadinessService.Evaluation evaluation, Instant now) {
         project.approveCompletion(userId, evaluation.score(), now);
         flow.approve(userId, now);
-        audits.save(CompletionAudit.record(projectId, "APPROVED", userId, evaluation, now));
-        return view(flow);
+        audits.save(CompletionAudit.record(project.getId(), "APPROVED", userId, evaluation, now));
     }
 
     private Approval view(CompletionWorkflow flow) {

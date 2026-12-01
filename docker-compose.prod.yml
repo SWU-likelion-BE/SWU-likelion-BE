@@ -55,6 +55,10 @@ services:
       # CORS_ALLOWED_ORIGINS: 쉼표로 구분한 프론트 Origin. 비워 두면 교차 출처 요청을 허용하지 않는다.
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      # OPENAI_API_KEY: AI 질문·문서·퀴즈 생성용 키. 비어 있으면 AI 작업을 처리하지 않는다.
+      # AI_WORKER_ENABLED: true일 때만 AI 작업 워커를 실행한다. (OpenAI 요금 발생)
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AI_WORKER_ENABLED: ${AI_WORKER_ENABLED:-false}
       # JVM 옵션은 Dockerfile의 JAVA_OPTS 기본값을 사용한다.
       # 바꿔야 할 때만 아래 줄을 추가한다. (빈 값으로 두면 기본값이 사라지므로 주의)
       # JAVA_OPTS: "-Xms192m -Xmx384m ..."

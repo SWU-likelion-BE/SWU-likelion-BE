@@ -1,6 +1,10 @@
 # AfterMe Backend
 
-AfterMe는 전임자가 업무 지식을 정리하고, 후임자가 인수인계서·퀴즈·Q&A로 업무를 익히는 서비스입니다. 이 저장소는 AfterMe의 REST API와 비동기 AI 작업을 담당합니다.
+AfterMe는 전임자가 업무 지식을 정리하고, 후임자가 인수인계서·퀴즈·Q&A로 업무를 익히는 서비스입니다. <br>
+이 저장소는 AfterMe의 REST API와 비동기 AI 작업을 담당합니다.
+
+**서비스 URL** <br>
+[AfterMe](https://after-me-swu.vercel.app/) <br>
 
 **프론트엔드 레포지토리** <br>
 [AfterMe Frontend 저장소](https://github.com/Sunyoungs/SWU-likelion-Project)
@@ -15,9 +19,40 @@ AfterMe는 전임자가 업무 지식을 정리하고, 후임자가 인수인계
 | 퀴즈 및 Q&A | 후임자는 공개 문서 기반 퀴즈에 응시하고 문서 항목에 질문을 남길 수 있습니다. 전임자가 답변하면 후임자에게 알림이 전달됩니다. |
 | 진행 상태 및 완료 | 완성도 점수와 미충족 조건을 제공합니다. 전임자의 완료 요청 시 완료 요건과 양측 확인이 충족되면 즉시 완료합니다. |
 
+## 주요 기능 흐름
+
+1. **인수인계 업무 정리** — 전임자가 인수인계 프로젝트를 만들고, 업무별 설명과 첨부 자료를 정리합니다.
+2. **인수인계 문서 공개** — 전임자가 문서 초안을 검토하고 공개하면, 후임자가 문서와 연결된 첨부 자료를 열람할 수 있습니다.
+3. **후임자 학습 및 질문** — 후임자가 공개 문서를 읽고 체크리스트를 완료한 뒤, 문서 기반 AI 퀴즈에 응시합니다. 궁금한 점은 문서 섹션별로 질문하고 전임자의 답변을 확인합니다.
+4. **인수인계 완료 승인** — 전임자가 완료를 요청하면 서버가 양측 확인과 학습 요건을 검증합니다. 조직 관리자가 최종 승인할 때 요건을 다시 확인하고 승인 이력을 남깁니다.
+
 ## 기술 스택
 
-Java 17 · Spring Boot · Spring Security · Spring Data JPA · PostgreSQL 17 · Flyway · Gradle · Docker · GitHub Actions
+### Backend
+![Java 17](https://img.shields.io/badge/Java-17-ED8B00?style=flat-square)
+![Spring Boot 4.0.8](https://img.shields.io/badge/Spring%20Boot-4.0.8-6DB33F?style=flat-square&logo=springboot&logoColor=white)
+![Spring Data JPA](https://img.shields.io/badge/Spring%20Data%20JPA-6DB33F?style=flat-square&logo=spring&logoColor=white)
+![Spring Security](https://img.shields.io/badge/Spring%20Security-6DB33F?style=flat-square&logo=springsecurity&logoColor=white)
+![JWT](https://img.shields.io/badge/JWT-000000?style=flat-square&logo=jsonwebtokens&logoColor=white)
+
+### Database
+![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![Flyway](https://img.shields.io/badge/Flyway-CC0200?style=flat-square&logo=flyway&logoColor=white)
+
+### API 문서 · AI
+![Swagger UI](https://img.shields.io/badge/Swagger%20UI-85EA2D?style=flat-square&logo=swagger&logoColor=black)
+![OpenAI API](https://img.shields.io/badge/OpenAI%20API-412991?style=flat-square)
+
+### 빌드 · 로컬 개발
+![Gradle](https://img.shields.io/badge/Gradle-02303A?style=flat-square&logo=gradle&logoColor=white)
+![Docker Compose](https://img.shields.io/badge/Docker%20Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
+
+## 백엔드 설계 포인트
+
+- **퀴즈 응시 당시의 기준 보존** — 응시마다 문항 구성과 커트라인을 저장합니다. 문서나 프로젝트 기준이 바뀌어도 이전 응시 결과를 당시 기준으로 조회할 수 있습니다.
+- **문서 버전과 Q&A 연결** — 질문을 등록 당시의 공개 문서 섹션에 연결합니다. 새 버전이 공개된 뒤에도 질문이 어떤 내용을 바탕으로 작성됐는지 확인할 수 있습니다.
+- **트랜잭셔널 아웃박스 기반 알림** — 질문·답변과 알림 이벤트를 같은 트랜잭션에 저장합니다. 워커가 이벤트를 비동기로 처리하며, 수신자와 이벤트의 조합으로 중복 알림을 방지합니다.
+- **최종 승인 시 완료 요건 재검증** — 완료 요청 후에도 질문 상태나 통과 기준이 바뀔 수 있으므로 승인 시점에 요건을 다시 검증합니다. 프로젝트 상태 변경과 승인·감사 이력은 같은 트랜잭션에 저장합니다.
 
 ## 로컬 실행
 

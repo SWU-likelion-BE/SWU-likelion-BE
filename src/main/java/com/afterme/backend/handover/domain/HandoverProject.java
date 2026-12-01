@@ -2,12 +2,14 @@ package com.afterme.backend.handover.domain;
 
 import com.afterme.backend.organization.domain.Organization;
 import jakarta.persistence.*;
+import org.hibernate.annotations.SQLRestriction;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 @Entity
 @Table(name="handover_project")
+@SQLRestriction("deleted_at is null")
 public class HandoverProject {
 
     @Id
@@ -50,6 +52,13 @@ public class HandoverProject {
 
     @Column
     private Long approvedBy;
+
+    @Column(name = "deleted_at")
+    private OffsetDateTime deletedAt;
+
+    public void markDeleted(OffsetDateTime deletedAt) {
+        this.deletedAt = deletedAt;
+    }
 
     public void extendDeadline(LocalDate deadline) {
         this.deadLine = deadline;

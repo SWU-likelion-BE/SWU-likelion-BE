@@ -14,7 +14,12 @@ public interface HandoverInvitationRepository extends JpaRepository<HandoverInvi
 
     List<HandoverInvitation> findAllByProject_IdOrderByIdDesc(Long projectId);
 
-    Optional<HandoverInvitation> findByCode(String code);
+    @Query("""
+        select invitation from HandoverInvitation invitation
+        join fetch invitation.project
+        where invitation.code = :code
+        """)
+    Optional<HandoverInvitation> findByCode(@Param("code") String code);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select invitation from HandoverInvitation invitation where invitation.code = :code")

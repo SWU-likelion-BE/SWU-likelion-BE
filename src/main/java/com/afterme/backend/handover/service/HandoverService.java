@@ -25,7 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
@@ -280,21 +282,18 @@ public class HandoverService {
     }
 
     @Transactional
+    public void delete(Long userId, Long projectId) {
+        HandoverProject project = lockForPredecessor(userId, projectId);
+        if ("COMPLETED".equals(project.getStatus())) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        project.markDeleted(OffsetDateTime.now(ZoneOffset.UTC));
+    }
+
+    @Transactional
     public HandoverDeadlineExtensionResponse extendDeadline(Long userId, Long projectId, ExtendHandoverDeadlineRequest request){
 
-        //프로젝트 조회
-        HandoverProject project = handoverProjectRepository.findByIdForUpdate(projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
-
-        //권한 및 상태 확인
-        boolean isActivePredecessor = projectParticipantRepository.findParticipantsByProjectId(projectId).stream()
-                .anyMatch(participant -> participant.getRole() == ParticipantRole.PREDECESSOR
-                        && participant.getMember().isActive()
-                        && participant.getMember().getUser().getId().equals(userId));
-
-        if (!isActivePredecessor) {
-            throw new BusinessException(ErrorCode.FORBIDDEN);
-        }
+        HandoverProject project = lockForPredecessor(userId, projectId);
 
         if ("COMPLETED".equals(project.getStatus())
                 || !project.getResourceVersion().equals(request.expectedVersion())) {
@@ -319,5 +318,20 @@ public class HandoverService {
                 dDay < 0,
                 project.getResourceVersion()
         );
+    }
+
+    private HandoverProject lockForPredecessor(Long userId, Long projectId) {
+        HandoverProject project = handoverProjectRepository.findByIdForUpdate(projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+
+        boolean isActivePredecessor = projectParticipantRepository.findParticipantsByProjectId(projectId).stream()
+                .anyMatch(participant -> participant.getRole() == ParticipantRole.PREDECESSOR
+                        && participant.getMember().isActive()
+                        && participant.getMember().getUser().getId().equals(userId));
+
+        if (!isActivePredecessor) {
+            throw new BusinessException(ErrorCode.FORBIDDEN);
+        }
+        return project;
     }
 }

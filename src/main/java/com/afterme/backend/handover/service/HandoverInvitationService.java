@@ -39,7 +39,9 @@ public class HandoverInvitationService {
 
     @Transactional
     public HandoverInvitationResponse create(Long userId, Long projectId, CreateHandoverInvitationRequest request) {
-        HandoverProject project = requirePredecessorProject(userId, projectId);
+        HandoverProject project = projects.findByIdForUpdate(projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        requirePredecessor(userId, projectId);
         String name = request.name() == null || request.name().isBlank() ? null : request.name();
 
         HandoverInvitation invitation = invitations.save(new HandoverInvitation(
@@ -70,9 +72,10 @@ public class HandoverInvitationService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
         HandoverInvitation invitation = invitations.findByCodeForUpdate(code.strip())
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_INPUT));
+        HandoverProject project = projects.findByIdForUpdate(invitation.getProject().getId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_INPUT));
         validateInvitation(invitation, user);
 
-        HandoverProject project = invitation.getProject();
         Organization organization = project.getOrganization();
         if (participants.existsByProject_IdAndMember_User_IdAndRole(
                 project.getId(), userId, ParticipantRole.SUCCESSOR)) {
@@ -92,19 +95,18 @@ public class HandoverInvitationService {
 
     @Transactional(readOnly = true)
     public List<HandoverInvitationListItem> findAll(Long userId, Long projectId) {
-        requirePredecessorProject(userId, projectId);
+        projects.findById(projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        requirePredecessor(userId, projectId);
         return invitations.findAllByProject_IdOrderByIdDesc(projectId).stream()
                 .map(HandoverInvitationListItem::from)
                 .toList();
     }
 
-    private HandoverProject requirePredecessorProject(Long userId, Long projectId) {
-        HandoverProject project = projects.findById(projectId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+    private void requirePredecessor(Long userId, Long projectId) {
         if (!participants.existsByProject_IdAndMember_User_IdAndRole(projectId, userId, ParticipantRole.PREDECESSOR)) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
-        return project;
     }
 
     private void validateInvitation(HandoverInvitation invitation, User user) {

@@ -79,6 +79,16 @@ public class HandoverController {
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
+    @DeleteMapping("/{projectId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public ResponseEntity<Void> deleteHandover(
+            @LoginUserId Long userId,
+            @PathVariable("projectId") Long projectId
+    ) {
+        handoverService.delete(userId, projectId);
+        return ResponseEntity.noContent().build();
+    }
+
     //인수인계 마감일 연장
     @PatchMapping("/{projectId}/deadline")
     public ResponseEntity<ApiResponse<HandoverDeadlineExtensionResponse>> extendHandoverDeadline(

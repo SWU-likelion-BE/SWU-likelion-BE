@@ -112,11 +112,15 @@ public class QaService {
     public UpdatedReply editReply(Long userId, Long projectId, Long threadId, Long replyId, EditReply request) {
         requireRole(userId, projectId, ParticipantRole.PREDECESSOR);
         lockProject(projectId);
-        lockedThread(projectId, threadId);
+        QaThread thread = lockedThread(projectId, threadId);
         QaReply answer = replies.findByIdAndThread_Id(replyId, threadId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
         if (!Objects.equals(answer.getAuthorId(), userId)) fail(ErrorCode.FORBIDDEN);
+        String previousContent = answer.getContent();
         answer.edit(request.content());
+        if (!previousContent.equals(answer.getContent())) {
+            events.save(QaOutboxEvent.answerUpdated(thread, answer, clock.instant()));
+        }
         String authorName = participants.findParticipantsByProjectId(projectId).stream()
                 .filter(p -> p.getRole() == ParticipantRole.PREDECESSOR && p.getMember().isActive()
                         && Objects.equals(p.getMember().getUser().getId(), answer.getAuthorId()))

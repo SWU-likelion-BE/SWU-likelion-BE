@@ -88,9 +88,9 @@ class QaServiceIntegrationTest {
         });
         assertThat(threads.countByProjectIdAndStatus(project, QaStatus.OPEN)).isZero();
         assertThat(jdbc.queryForObject("select count(*) from qa_outbox_event where thread_id = ? and processed_at is null",
-                Long.class, threadId)).isEqualTo(2);
+                Long.class, threadId)).isEqualTo(3);
         assertThat(jdbc.queryForObject("select count(distinct dedupe_key) from qa_outbox_event where thread_id = ?",
-                Long.class, threadId)).isEqualTo(2);
+                Long.class, threadId)).isEqualTo(3);
     }
 
     private Long user(String name) {

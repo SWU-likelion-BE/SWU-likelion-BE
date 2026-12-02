@@ -52,10 +52,10 @@ public class QuizGenerationService {
             return view(existing.get());
         }
         var version = documents.requirePublishedVersion(projectId, request.versionId());
-        validateVersion(projectId, request.versionId(), version);
+        var sections = quizSections(projectId, request.versionId(), version);
         int passingScore = criteria.findById(projectId).map(CompletionCriteria::getQuizPassingScore).orElse(70);
         return view(jobs.save(QuizGenerationJob.queue(projectId, version.documentId(), version.versionId(), userId,
-                key, passingScore, version.sections(), clock.instant())));
+                key, passingScore, sections, clock.instant())));
     }
 
     /** Called by the shared AI job adapter, not an unauthenticated HTTP endpoint. */
@@ -72,9 +72,9 @@ public class QuizGenerationService {
     public void prepareRetake(QuizAttempt attempt) {
         var quiz = attempt.getQuizSet();
         var version = documents.requirePublishedVersion(quiz.getProjectId(), quiz.getVersionId());
-        validateVersion(quiz.getProjectId(), quiz.getVersionId(), version);
+        var sections = quizSections(quiz.getProjectId(), quiz.getVersionId(), version);
         var job = QuizGenerationJob.queue(quiz.getProjectId(), version.documentId(), version.versionId(), attempt.getUserId(),
-                "retake-" + UUID.randomUUID(), attempt.getPassingScore(), version.sections(), clock.instant());
+                "retake-" + UUID.randomUUID(), attempt.getPassingScore(), sections, clock.instant());
         job.targetAttempt(attempt.getId());
         job = jobs.save(job);
         attempt.assignGenerationJob(job.getId());
@@ -103,13 +103,13 @@ public class QuizGenerationService {
         if (job.getStatus() == QuizGenerationJob.Status.SUCCEEDED) return job.getQuizSetId();
         if (job.getStatus() != QuizGenerationJob.Status.RUNNING) throw error(ErrorCode.CONFLICT);
         var version = documents.requirePublishedVersion(job.getProjectId(), job.getVersionId());
-        validateVersion(job.getProjectId(), job.getVersionId(), version);
+        var sections = quizSections(job.getProjectId(), job.getVersionId(), version);
         if (!Objects.equals(version.documentId(), job.getDocumentId())) throw error(ErrorCode.RESOURCE_NOT_FOUND);
         if (output == null || output.questions() == null || output.questions().isEmpty() || output.questions().size() > 100
                 || invalidMetadata(output.provider()) || invalidMetadata(output.model()) || invalidMetadata(output.promptVersion()))
             throw error(ErrorCode.INVALID_INPUT);
         Map<Long, String> originalSources = job.getSources().stream().collect(Collectors.toMap(QuizGenerationJob.Source::getSectionId, QuizGenerationJob.Source::getType));
-        Set<Long> currentSources = version.sections().stream().map(Section::sectionId).collect(Collectors.toSet());
+        Set<Long> currentSources = sections.stream().map(Section::sectionId).collect(Collectors.toSet());
         List<QuizQuestion> questions = new ArrayList<>();
         try {
             for (var q : output.questions()) {
@@ -187,15 +187,22 @@ public class QuizGenerationService {
     }
 
     private boolean invalidMetadata(String value) { return value == null || value.isBlank() || value.length() > 255; }
-    private void validateVersion(Long projectId, Long versionId, LearningDocumentReader.PublishedVersion version) {
+    private List<Section> quizSections(Long projectId, Long versionId, LearningDocumentReader.PublishedVersion version) {
         if (version == null || !Objects.equals(version.projectId(), projectId) || !Objects.equals(version.versionId(), versionId)
                 || version.documentId() == null) throw error(ErrorCode.RESOURCE_NOT_FOUND);
         Set<Long> ids = new HashSet<>();
-        if (version.sections().isEmpty()) throw error(ErrorCode.CONFLICT);
+        List<Section> sections = new ArrayList<>();
         for (var section : version.sections()) {
-            if (section.sectionId() == null || !ids.add(section.sectionId()) || section.type() == null || section.type().isBlank()
-                    || section.content() == null || section.content().isBlank()) throw error(ErrorCode.CONFLICT);
+            if (section.sectionId() == null || !ids.add(section.sectionId())
+                    || section.type() == null || section.type().isBlank()) throw error(ErrorCode.CONFLICT);
+            if (section.content() == null || section.content().isBlank()) {
+                if ("REFERENCES".equals(section.type())) continue;
+                throw error(ErrorCode.CONFLICT);
+            }
+            sections.add(section);
         }
+        if (sections.isEmpty()) throw error(ErrorCode.CONFLICT);
+        return sections;
     }
     private Job view(QuizGenerationJob job) {
         return new Job("quiz-" + job.getId(), "QUIZ_GENERATION", job.getVersionId(), job.getStatus().name(), job.getQuizSetId(), job.getErrorCode(), job.getCreatedAt());

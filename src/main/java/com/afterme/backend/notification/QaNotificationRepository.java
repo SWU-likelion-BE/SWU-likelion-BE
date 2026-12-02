@@ -45,7 +45,7 @@ class QaNotificationRepository {
                 from pending event
                 join qa_thread thread on thread.id = event.thread_id
                 join app_user recipient on recipient.id = thread.author_id
-                where event.type = 'ANSWER_CREATED' and recipient.withdrawn_at is null
+                where event.type in ('ANSWER_CREATED', 'ANSWER_UPDATED') and recipient.withdrawn_at is null
                   and thread.author_id <> event.actor_id
             ), inserted as (
                 insert into qa_notification (recipient_id, dedupe_key, created_at)

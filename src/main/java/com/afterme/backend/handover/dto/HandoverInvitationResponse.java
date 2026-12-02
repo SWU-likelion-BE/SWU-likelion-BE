@@ -1,4 +1,6 @@
 package com.afterme.backend.handover.dto;
 
-public record HandoverInvitationResponse(String code) {
+import java.time.Instant;
+
+public record HandoverInvitationResponse(String code, Instant expiresAt, boolean reused) {
 }

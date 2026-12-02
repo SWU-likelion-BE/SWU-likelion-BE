@@ -18,6 +18,27 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, Long> 
             """)
     List<ProjectQuizOutcome> findProjectOutcomes(Long userId, Collection<Long> projectIds);
 
+    @Query("""
+            select attempt.quizSet.projectId as projectId,
+                   count(distinct case when attempt.passed = true then attempt.userId else null end) as passedCount
+            from QuizAttempt attempt
+            where attempt.quizSet.projectId in :projectIds and attempt.submittedAt is not null
+              and exists (
+                  select participant.id from ProjectParticipant participant
+                  where participant.project.id = attempt.quizSet.projectId
+                    and participant.member.user.id = attempt.userId
+                    and participant.role = com.afterme.backend.handover.domain.ParticipantRole.SUCCESSOR
+                    and participant.member.status = com.afterme.backend.organization.domain.OrganizationMemberStatus.ACTIVE
+              )
+            group by attempt.quizSet.projectId
+            """)
+    List<SuccessorQuizOutcome> findSuccessorOutcomes(Collection<Long> projectIds);
+
+    interface SuccessorQuizOutcome {
+        Long getProjectId();
+        long getPassedCount();
+    }
+
     interface ProjectQuizOutcome {
         Long getProjectId();
         int getPassed();

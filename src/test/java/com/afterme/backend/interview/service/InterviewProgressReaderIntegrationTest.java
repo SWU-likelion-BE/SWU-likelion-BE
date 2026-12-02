@@ -37,7 +37,7 @@ class InterviewProgressReaderIntegrationTest {
         project = project();
         Long member = jdbc.queryForObject("""
                 insert into organization_member(organization_id, user_id, organization_role, status)
-                values (?, ?, 'ADMIN', 'ACTIVE') returning id
+                values (?, ?, 'MEMBER', 'ACTIVE') returning id
                 """, Long.class, organization, predecessor);
         jdbc.update("insert into project_participant(project_id, member_id, role) values (?, ?, 'PREDECESSOR')", project, member);
         notStarted = task(project);

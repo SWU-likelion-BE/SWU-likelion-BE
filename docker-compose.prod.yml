@@ -57,6 +57,15 @@ services:
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       # OPENAI_API_KEY: AI 작업(퀴즈·추가 질문·초안 생성)용. 비어 있으면 워커가 작업을 처리하지 않는다.
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # INVITATION_*: 후임자 초대 메일 SMTP 설정 (docs/invitation-email.md). 비어 있으면 메일 없이 emailSent: false
+      INVITATION_SMTP_HOST: ${INVITATION_SMTP_HOST:-}
+      INVITATION_SMTP_PORT: ${INVITATION_SMTP_PORT:-587}
+      INVITATION_SMTP_USERNAME: ${INVITATION_SMTP_USERNAME:-}
+      INVITATION_SMTP_PASSWORD: ${INVITATION_SMTP_PASSWORD:-}
+      INVITATION_SMTP_AUTH: ${INVITATION_SMTP_AUTH:-true}
+      INVITATION_SMTP_STARTTLS: ${INVITATION_SMTP_STARTTLS:-true}
+      INVITATION_MAIL_FROM: ${INVITATION_MAIL_FROM:-}
+      INVITATION_FRONTEND_URL: ${INVITATION_FRONTEND_URL:-https://after-me-swu.vercel.app/invite}
       # JVM 옵션은 Dockerfile의 JAVA_OPTS 기본값을 사용한다.
       # 바꿔야 할 때만 아래 줄을 추가한다. (빈 값으로 두면 기본값이 사라지므로 주의)
       # JAVA_OPTS: "-Xms192m -Xmx384m ..."

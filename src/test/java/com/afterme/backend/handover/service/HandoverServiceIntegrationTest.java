@@ -129,7 +129,7 @@ class HandoverServiceIntegrationTest {
     }
 
     @Test
-    void listsConfiguredCriteriaAndOnlyTheViewersSubmittedQuizOutcomes() {
+    void listsConfiguredCriteriaAndShowsSuccessorQuizOutcomesToPredecessors() {
         long projectId = Long.parseLong(service.create(userId, request(1, List.of())).id());
         Long successor = jdbc.queryForObject("""
                 insert into app_user(email, password_hash, name, created_at, updated_at)
@@ -146,6 +146,7 @@ class HandoverServiceIntegrationTest {
         Long quiz = jdbc.queryForObject("""
                 insert into quiz_set(project_id, version_id, passing_score) values (?, 1, 85) returning id
                 """, Long.class, projectId);
+        assertThat(service.findAll(userId, null, null, 0, 20).items().get(0).quizStatus()).isEqualTo(QuizStatus.NOT_TAKEN);
         jdbc.update("""
                 insert into quiz_attempt(quiz_set_id, user_id, attempt_no, started_at, submitted_at, passing_score, passed)
                 values (?, ?, 1, current_timestamp, current_timestamp, 85, false)
@@ -156,13 +157,14 @@ class HandoverServiceIntegrationTest {
         assertThat(card.minimumCompleteness()).isEqualTo(90);
         assertThat(card.quizPassingScore()).isEqualTo(85);
         assertThat(card.quizStatus()).isEqualTo(QuizStatus.FAILED);
+        assertThat(service.findAll(userId, null, null, 0, 20).items().get(0).quizStatus()).isEqualTo(QuizStatus.FAILED);
 
         jdbc.update("""
                 insert into quiz_attempt(quiz_set_id, user_id, attempt_no, started_at, submitted_at, passing_score, passed)
                 values (?, ?, 2, current_timestamp, current_timestamp, 85, true)
                 """, quiz, successor);
         assertThat(service.findAll(successor, null, null, 0, 20).items().get(0).quizStatus()).isEqualTo(QuizStatus.PASSED);
-        assertThat(service.findAll(userId, null, null, 0, 20).items().get(0).quizStatus()).isEqualTo(QuizStatus.NOT_TAKEN);
+        assertThat(service.findAll(userId, null, null, 0, 20).items().get(0).quizStatus()).isEqualTo(QuizStatus.PASSED);
     }
 
     @Test

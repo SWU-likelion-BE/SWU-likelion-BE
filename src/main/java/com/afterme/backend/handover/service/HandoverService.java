@@ -178,12 +178,23 @@ public class HandoverService {
                 : quizAttemptRepository.findProjectOutcomes(userId, projectIds).stream()
                         .collect(Collectors.toMap(ProjectQuizOutcome::getProjectId,
                                 outcome -> outcome.getPassed() == 1 ? QuizStatus.PASSED : QuizStatus.FAILED));
+        List<Long> predecessorProjectIds = projectIds.stream()
+                .filter(id -> myRoles(participantsByProjectId.getOrDefault(id, List.of()), userId)
+                        .contains(ParticipantRole.PREDECESSOR))
+                .toList();
+        var successorOutcomes = predecessorProjectIds.isEmpty() ? Map.<Long, Long>of()
+                : quizAttemptRepository.findSuccessorOutcomes(predecessorProjectIds).stream()
+                        .collect(Collectors.toMap(outcome -> outcome.getProjectId(), outcome -> outcome.getPassedCount()));
+        Map<Long, QuizStatus> predecessorQuizStatuses = predecessorProjectIds.stream()
+                .collect(Collectors.toMap(id -> id,
+                        id -> successorQuizStatus(participantsByProjectId.get(id), successorOutcomes.get(id))));
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
         List<HandoverSummaryResponse> items = projects.getContent().stream()
                 .map(project -> toSummary(project,
                         participantsByProjectId.getOrDefault(project.getId(), List.of()),
                         criteriaByProjectId.get(project.getId()),
-                        quizStatusByProjectId.getOrDefault(project.getId(), QuizStatus.NOT_TAKEN),
+                        predecessorQuizStatuses.getOrDefault(project.getId(),
+                                quizStatusByProjectId.getOrDefault(project.getId(), QuizStatus.NOT_TAKEN)),
                         userId, today))
                 .toList();
 
@@ -194,6 +205,16 @@ public class HandoverService {
                 projects.getTotalElements(),
                 projects.getTotalPages()
         );
+    }
+
+    private QuizStatus successorQuizStatus(List<ProjectParticipant> participants, Long passedCount) {
+        if (passedCount == null) return QuizStatus.NOT_TAKEN;
+        long successorCount = participants.stream()
+                .filter(participant -> participant.getRole() == ParticipantRole.SUCCESSOR && participant.getMember().isActive())
+                .map(participant -> participant.getMember().getUser().getId())
+                .distinct()
+                .count();
+        return passedCount == successorCount ? QuizStatus.PASSED : QuizStatus.FAILED;
     }
 
     private HandoverSummaryResponse toSummary(HandoverProject project, List<ProjectParticipant> participants,

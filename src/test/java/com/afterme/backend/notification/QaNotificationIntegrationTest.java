@@ -3,6 +3,7 @@ package com.afterme.backend.notification;
 import com.afterme.backend.qa.domain.QaOutboxEvent.Type;
 import com.afterme.backend.qa.dto.QaDtos.CreateQuestion;
 import com.afterme.backend.qa.dto.QaDtos.CreateReply;
+import com.afterme.backend.qa.dto.QaDtos.EditReply;
 import com.afterme.backend.qa.port.PublishedSectionReader;
 import com.afterme.backend.qa.port.PublishedSectionReader.SectionReference;
 import com.afterme.backend.qa.service.QaService;
@@ -95,6 +96,22 @@ class QaNotificationIntegrationTest {
                 assertThat(notifications.markRead(successor, notification.id())).contains(read);
             });
         });
+        qa.editReply(predecessor, project, question.threadId(), reply.replyId(), new EditReply("Updated answer"));
+        qa.editReply(predecessor, project, question.threadId(), reply.replyId(), new EditReply(" Updated answer "));
+        qa.editReply(predecessor, project, question.threadId(), reply.replyId(), new EditReply("Answer"));
+
+        assertThat(notifications.publishPending()).isEqualTo(2);
+        assertThat(notifications.publishPending()).isZero();
+        assertThat(notifications.findInbox(predecessor, 0, 20)).hasSize(1);
+        assertThat(notifications.findInbox(successor, 0, 20)).hasSize(3)
+                .filteredOn(notification -> notification.type() == Type.ANSWER_UPDATED)
+                .hasSize(2)
+                .allSatisfy(notification -> {
+                    assertThat(notification.replyId()).isEqualTo(reply.replyId());
+                    assertThat(notification.target().threadId()).isEqualTo(question.threadId());
+                    assertThat(notification.message()).isEqualTo("인수인계 질문의 답변이 수정되었습니다.");
+                });
+
     }
 
     private Long createUser() {

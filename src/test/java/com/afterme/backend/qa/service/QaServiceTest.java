@@ -179,7 +179,11 @@ class QaServiceTest {
         assertThat(thread.getReplyCount()).isEqualTo(1);
         assertThat(thread.getRevision()).isEqualTo(2);
         assertThat(thread.getUpdatedAt()).isEqualTo(NOW.plusSeconds(10));
-        verifyNoInteractions(events, sections);
+        service.editReply(2L, 1L, 5L, 6L, new EditReply("Edited answer"));
+        verify(events).save(argThat(event -> event.getType() == QaOutboxEvent.Type.ANSWER_UPDATED
+                && event.getReplyId().equals(6L) && event.getThreadId().equals(5L)));
+        verifyNoMoreInteractions(events);
+        verifyNoInteractions(sections);
     }
 
     @Test void anotherPredecessorCannotEditAnswer() {

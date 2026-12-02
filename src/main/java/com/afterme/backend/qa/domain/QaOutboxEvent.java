@@ -3,13 +3,14 @@ package com.afterme.backend.qa.domain;
 import jakarta.persistence.*;
 import lombok.Getter;
 import java.time.Instant;
+import java.util.UUID;
 
 /** Persisted atomically with Q&A writes; notification module consumes by event id. */
 @Entity
 @Table(name = "qa_outbox_event")
 @Getter
 public class QaOutboxEvent {
-    public enum Type { QUESTION_CREATED, ANSWER_CREATED }
+    public enum Type { QUESTION_CREATED, ANSWER_CREATED, ANSWER_UPDATED }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -31,6 +32,12 @@ public class QaOutboxEvent {
 
     public static QaOutboxEvent answerCreated(QaThread thread, QaReply reply, Instant now) {
         return create(Type.ANSWER_CREATED, thread, reply.getId(), reply.getAuthorId(), now);
+    }
+
+    public static QaOutboxEvent answerUpdated(QaThread thread, QaReply reply, Instant now) {
+        QaOutboxEvent event = create(Type.ANSWER_UPDATED, thread, reply.getId(), reply.getAuthorId(), now);
+        event.dedupeKey += ":" + UUID.randomUUID();
+        return event;
     }
 
     private static QaOutboxEvent create(Type type, QaThread thread, Long replyId, Long actorId, Instant now) {

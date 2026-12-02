@@ -15,6 +15,12 @@ public class HandoverInvitation {
     @Column(name = "used_at")
     private Instant usedAt;
 
+    @Column(name = "created_at")
+    private Instant createdAt;
+
+    @Column(name = "expires_at", nullable = false)
+    private Instant expiresAt;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -39,13 +45,17 @@ public class HandoverInvitation {
             String inviteName,
             String inviteEmail,
             String inviteRole,
-            String code
+            String code,
+            Instant createdAt,
+            Instant expiresAt
     ){
         this.project = project;
         this.inviteName = inviteName;
         this.inviteEmail = inviteEmail;
         this.inviteRole = inviteRole;
         this.code = code;
+        this.createdAt = createdAt;
+        this.expiresAt = expiresAt;
     }
 
     public HandoverProject getProject() {
@@ -62,6 +72,18 @@ public class HandoverInvitation {
 
     public String getInviteRole() {
         return inviteRole;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public boolean isExpired(Instant now) {
+        return !expiresAt.isAfter(now);
     }
 
     public boolean isUsed() {

@@ -4,6 +4,7 @@ import com.afterme.backend.global.response.ApiResponse;
 import com.afterme.backend.global.security.LoginUserId;
 import com.afterme.backend.handover.dto.*;
 import com.afterme.backend.handover.service.HandoverInvitationService;
+import com.afterme.backend.handover.service.HandoverInvitationMailer;
 import com.afterme.backend.handover.service.HandoverService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,7 @@ public class HandoverController {
 
     private final HandoverService handoverService;
     private final HandoverInvitationService invitationService;
+    private final HandoverInvitationMailer invitationMailer;
 
     @GetMapping("/{projectId}/invitations")
     public ResponseEntity<ApiResponse<List<HandoverInvitationListItem>>> getInvitations(
@@ -39,8 +41,13 @@ public class HandoverController {
             @PathVariable("projectId") Long projectId,
             @Valid @RequestBody CreateHandoverInvitationRequest request
     ) {
+        var invitation = invitationService.create(userId, projectId, request);
+        boolean emailSent = invitationMailer.send(invitation.email(), invitation.code());
+        var response = new HandoverInvitationResponse(
+                invitation.code(), invitation.expiresAt(), invitation.reused(), emailSent);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.of(invitationService.create(userId, projectId, request)));
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.of(response));
     }
 
     //인수인계 생성

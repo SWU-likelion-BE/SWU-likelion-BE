@@ -33,6 +33,13 @@ public enum ErrorCode {
             "현재 상태에서는 요청을 처리할 수 없습니다."
     ),
 
+    ALREADY_JOINED(HttpStatus.CONFLICT, "ALREADY_JOINED", "이미 참여한 후임자입니다."),
+    HANDOVER_COMPLETED(HttpStatus.CONFLICT, "HANDOVER_COMPLETED", "완료된 인수인계에는 초대할 수 없습니다."),
+    PREDECESSOR_CANNOT_BE_INVITED(HttpStatus.BAD_REQUEST, "PREDECESSOR_CANNOT_BE_INVITED", "전임자는 초대할 수 없습니다."),
+    INVITATION_EXPIRED(HttpStatus.GONE, "INVITATION_EXPIRED", "만료된 초대 코드입니다."),
+
+    HANDOVER_DELETED(HttpStatus.NOT_FOUND, "HANDOVER_DELETED", "삭제된 인수인계입니다."),
+
     // 인증
     DUPLICATE_EMAIL(
             HttpStatus.CONFLICT,

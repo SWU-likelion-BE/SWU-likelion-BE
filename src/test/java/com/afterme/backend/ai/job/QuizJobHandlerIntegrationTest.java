@@ -68,6 +68,24 @@ class QuizJobHandlerIntegrationTest {
     }
 
     @Test
+    void blankReferencesAreExcludedFromQuizSources() {
+        var source = new Section(11L, "TOOLS", "공용 계정은 총무가 관리한다.");
+        var references = new Section(12L, "REFERENCES", " ");
+        given(documents.requirePublishedVersion(project, 10L))
+                .willReturn(new PublishedVersion(project, 20L, 10L, List.of(source, references)));
+
+        String jobId = request("key-blank-references");
+        var input = generation.claim(id(jobId)).orElseThrow();
+
+        assertThat(input.sections()).containsExactly(source);
+        generation.complete(id(jobId), new QuizGenerationService.Output(
+                List.of(new QuizGenerationService.GeneratedQuestion("공용 계정은 누가 관리하나요?",
+                        List.of("총무", "회장", "팀원", "외부 업체"), 0, "총무가 관리합니다.", 11L)),
+                "test", "test", "test"));
+        assertThat(status(jobId).status()).isEqualTo("SUCCEEDED");
+    }
+
+    @Test
     void temporaryFailureRequeuesUntilMaxAttempts() {
         String jobId = request("key-timeout");
         given(openAi.request(any(), any(), any(), any())).willThrow(new AiCallException("AI_TIMEOUT"));

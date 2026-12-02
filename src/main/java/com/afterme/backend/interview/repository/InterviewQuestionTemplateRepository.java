@@ -7,4 +7,5 @@ import java.util.List;
 
 public interface InterviewQuestionTemplateRepository extends JpaRepository<InterviewQuestionTemplate, Long> {
     List<InterviewQuestionTemplate> findAllByActiveTrueOrderBySequenceAsc();
+    long countByActiveTrueAndRequiredTrue();
 }

@@ -2,6 +2,7 @@ package com.afterme.backend.handover.service;
 
 import com.afterme.backend.global.exception.BusinessException;
 import com.afterme.backend.global.exception.ErrorCode;
+import com.afterme.backend.handover.controller.HandoverController;
 import com.afterme.backend.handover.domain.ParticipantRole;
 import com.afterme.backend.handover.dto.CreateHandoverInvitationRequest;
 import com.afterme.backend.handover.dto.CreateHandoverRequest;
@@ -10,8 +11,12 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mail.MailSendException;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
@@ -23,6 +28,9 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 
 @SpringBootTest
 @Transactional
@@ -205,6 +213,37 @@ class HandoverInvitationServiceIntegrationTest {
                 projectId);
         assertError(() -> invitations.create(predecessorId, projectId, request), ErrorCode.HANDOVER_COMPLETED);
         assertThat(invitations.join(successorId, code).projectId()).isEqualTo(projectId.toString());
+    }
+
+    @Test
+    void keepsTheCodeWhenMailFailsAndResendsItOnRetry() {
+        JavaMailSender sender = mock(JavaMailSender.class);
+        var messages = new java.util.ArrayList<SimpleMailMessage>();
+        doThrow(new MailSendException("SMTP unavailable"))
+                .doAnswer(call -> {
+                    messages.add(call.getArgument(0));
+                    return null;
+                })
+                .when(sender).send(any(SimpleMailMessage.class));
+        var beanFactory = new StaticListableBeanFactory();
+        beanFactory.addBean("mailSender", sender);
+        var mailer = new HandoverInvitationMailer(beanFactory.getBeanProvider(JavaMailSender.class),
+                "no-reply@example.test", "https://frontend.example.test/invite");
+        var controller = new HandoverController(handovers, invitations, mailer);
+
+        var first = controller.createInvitation(predecessorId, projectId, request).getBody().data();
+        assertThat(first.emailSent()).isFalse();
+        assertThat(first.reused()).isFalse();
+
+        var retry = controller.createInvitation(predecessorId, projectId, request).getBody().data();
+        assertThat(retry.emailSent()).isTrue();
+        assertThat(retry.reused()).isTrue();
+        assertThat(retry.code()).isEqualTo(first.code());
+        assertThat(retry.expiresAt()).isEqualTo(first.expiresAt());
+        assertThat(messages).singleElement().satisfies(message -> {
+            assertThat(message.getTo()).containsExactly(request.email());
+            assertThat(message.getText()).contains(first.code(), "https://frontend.example.test/invite?code=" + first.code());
+        });
     }
 
     private void assertError(Runnable action, ErrorCode code) {

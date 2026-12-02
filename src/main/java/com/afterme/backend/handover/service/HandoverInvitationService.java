@@ -9,7 +9,6 @@ import com.afterme.backend.handover.domain.ProjectParticipant;
 import com.afterme.backend.handover.dto.CreateHandoverInvitationRequest;
 import com.afterme.backend.handover.dto.HandoverInvitationListItem;
 import com.afterme.backend.handover.dto.HandoverInvitationPreviewResponse;
-import com.afterme.backend.handover.dto.HandoverInvitationResponse;
 import com.afterme.backend.handover.dto.JoinHandoverResponse;
 import com.afterme.backend.handover.repository.HandoverInvitationRepository;
 import com.afterme.backend.handover.repository.HandoverProjectRepository;
@@ -41,7 +40,7 @@ public class HandoverInvitationService {
     private final UserRepository users;
 
     @Transactional
-    public HandoverInvitationResponse create(Long userId, Long projectId, CreateHandoverInvitationRequest request) {
+    public IssuedInvitation create(Long userId, Long projectId, CreateHandoverInvitationRequest request) {
         HandoverProject project = projects.findByIdForUpdate(projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
         requirePredecessor(userId, projectId);
@@ -62,7 +61,7 @@ public class HandoverInvitationService {
                 projectId, email, now);
         if (existing.isPresent()) {
             var invitation = existing.get();
-            return new HandoverInvitationResponse(invitation.getCode(), invitation.getExpiresAt(), true);
+            return new IssuedInvitation(invitation.getCode(), invitation.getInviteEmail(), invitation.getExpiresAt(), true);
         }
 
         String name = request.name() == null || request.name().isBlank() ? null : request.name();
@@ -70,7 +69,7 @@ public class HandoverInvitationService {
                 project, name, email, request.roleName(), UUID.randomUUID().toString(),
                 now, now.plus(INVITATION_VALIDITY)
         ));
-        return new HandoverInvitationResponse(invitation.getCode(), invitation.getExpiresAt(), false);
+        return new IssuedInvitation(invitation.getCode(), invitation.getInviteEmail(), invitation.getExpiresAt(), false);
     }
 
     @Transactional(readOnly = true)
@@ -126,6 +125,9 @@ public class HandoverInvitationService {
         return invitations.findAllByProject_IdOrderByIdDesc(projectId).stream()
                 .map(invitation -> HandoverInvitationListItem.from(invitation, now))
                 .toList();
+    }
+
+    public record IssuedInvitation(String code, String email, Instant expiresAt, boolean reused) {
     }
 
     private void requirePredecessor(Long userId, Long projectId) {
